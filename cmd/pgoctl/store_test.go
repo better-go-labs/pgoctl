@@ -580,9 +580,9 @@ func TestStorePublish_PermissionHint(t *testing.T) {
 		"stderr must include the permissions hint when publish returns ErrPermission")
 }
 
-// TestStoreResolve_MissingToken checks that resolve reports an error to stderr
+// TestStoreResolve_MissingToken_Stderr checks that resolve reports an error to stderr
 // and exits with code 2 when both GITHUB_TOKEN and GH_TOKEN are unset.
-func TestStoreResolve_MissingToken(t *testing.T) {
+func TestStoreResolve_MissingToken_Stderr(t *testing.T) {
 	root := newRootCmd()
 	var stderr bytes.Buffer
 	root.SetErr(&stderr)
