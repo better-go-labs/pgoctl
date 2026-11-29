@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Added
 
 - `pgoctl store` command family for steady-state PGO profile accumulation: `resolve`, `publish`, `restore`, `exclude`, and `prune`, over a GitHub Releases backend or a private GitHub Actions Artifacts backend with a rolling window (#62)
