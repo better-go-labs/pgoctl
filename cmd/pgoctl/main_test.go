@@ -641,6 +641,52 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(data)
 }
 
+// TestValidate_ConfigEnv_MinUniqueStacks covers the case "min-unique-stacks"
+// branch in the config-to-flag reconciler: PGOCTL_MIN_UNIQUE_STACKS=10001
+// exceeds the default target (10000), so the bounds check must reject it.
+func TestValidate_ConfigEnv_MinUniqueStacks(t *testing.T) {
+	p := filepath.Join("..", "..", "testdata", "cpu_happy.pprof")
+	t.Setenv("PGOCTL_MIN_UNIQUE_STACKS", "10001")
+	var err error
+	out := captureStderr(t, func() {
+		_, _, err = executeCmd(t, "validate",
+			"--min-samples=1", "--min-duration=0", "--min-score=0", "--min-stack-depth=0",
+			p,
+		)
+	})
+	var ee *exitError
+	require.ErrorAs(t, err, &ee)
+	assert.Equal(t, 2, ee.code)
+	assert.Contains(t, out, "min-unique-stacks")
+}
+
+// TestValidate_ConfigEnv_TargetStackDepth covers the case "target-stack-depth"
+// branch in the config-to-flag reconciler: a lower PGOCTL_TARGET_STACK_DEPTH
+// saturates the depth grade sooner and changes the overall score.
+func TestValidate_ConfigEnv_TargetStackDepth(t *testing.T) {
+	p := filepath.Join("..", "..", "testdata", "cpu_happy.pprof")
+	score := func(extraArgs ...string) float64 {
+		var rep profiletypes.QualityReport
+		args := append([]string{
+			"--json", "validate",
+			"--min-samples=1", "--min-duration=0", "--min-score=0", "--min-stack-depth=0",
+		}, extraArgs...)
+		args = append(args, p)
+		out := captureStdout(t, func() {
+			_, _, err := executeCmd(t, args...)
+			require.NoError(t, err)
+		})
+		require.NoError(t, json.Unmarshal([]byte(out), &rep))
+		return rep.QualityScore
+	}
+
+	baseline := score("--target-stack-depth=1000")
+	t.Setenv("PGOCTL_TARGET_STACK_DEPTH", "2")
+	lowered := score()
+	assert.Greater(t, lowered, baseline,
+		"lowering target-stack-depth via env should saturate depth grade and raise score")
+}
+
 // TestValidate_ConfigEnv_TargetUniqueStacks covers PGOCTL_TARGET_UNIQUE_STACKS:
 // lowering the target below the default must raise the richness grade and so
 // change the overall score, proving the env var reaches the scorer.

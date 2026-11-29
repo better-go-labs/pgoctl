@@ -29,3 +29,22 @@ func TestGrade_LogDiff(t *testing.T) {
 		t.Errorf("log diff: want %v, got %v", want, diff)
 	}
 }
+
+func TestGrade_ZeroAndNegativeInputs(t *testing.T) {
+	tests := []struct {
+		name      string
+		x, lo, hi float64
+	}{
+		{"x is zero", 0, 10, 100},
+		{"x is negative", -5, 10, 100},
+		{"lo is zero", 5, 0, 100},
+		{"lo is negative", 5, -1, 100},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := grade(tc.x, tc.lo, tc.hi); got != 0 {
+				t.Errorf("grade(%v, %v, %v) = %v, want 0", tc.x, tc.lo, tc.hi, got)
+			}
+		})
+	}
+}

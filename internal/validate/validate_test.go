@@ -642,6 +642,40 @@ func TestLogScore_RichnessFactor_Deprecated(t *testing.T) {
 		"richness-factor should have no effect on score")
 }
 
+// TestValidateFile_MinSamplesZero_GradeFromOne covers the densityLo<=0 guard:
+// when MinSamples==0 the lower bound for the density grade falls back to 1 so
+// any non-zero sample count scores > 0.
+func TestValidateFile_MinSamplesZero_GradeFromOne(t *testing.T) {
+	p := &profile.Profile{
+		SampleType:    []*profile.ValueType{{Type: "cpu", Unit: "nanoseconds"}},
+		DurationNanos: 30 * 1e9,
+	}
+	fn := &profile.Function{ID: 1, Name: "pkg.work"}
+	loc := &profile.Location{ID: 1, Line: []profile.Line{{Function: fn}}}
+	p.Function = []*profile.Function{fn}
+	p.Location = []*profile.Location{loc}
+	for i := 0; i < 50; i++ {
+		p.Sample = append(p.Sample, &profile.Sample{
+			Location: []*profile.Location{loc},
+			Value:    []int64{100},
+		})
+	}
+	path := writeTmpProfileV(t, p)
+
+	opts := validate.Options{
+		MinSamples:         0, // densityLo = 0 → clamped to 1
+		MinScore:           0,
+		MinStackDepth:      1,
+		TargetSamples:      500,
+		TargetUniqueStacks: 10,
+		TargetStackDepth:   20,
+	}
+	report, err := validate.ValidateFile(path, opts)
+	require.NoError(t, err)
+	require.NotNil(t, report)
+	assert.Greater(t, report.QualityScore, 0.0, "MinSamples=0 must still produce a positive score via densityLo=1 fallback")
+}
+
 // TestLogScore_PgoctlCPU checks the pgoctl_cpu.pprof testdata scores 0.351 ± 0.005
 // under default flags.
 func TestLogScore_PgoctlCPU(t *testing.T) {
