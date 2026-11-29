@@ -1,9 +1,10 @@
-package artifact_test
+package artifact
 
 import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,10 +13,26 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Better-Go-Labs/pgoctl/internal/store/artifact"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// errRoundTripper forces HTTP Do to fail so transport-error branches run.
+type errRoundTripper struct{}
+
+func (errRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("transport boom")
+}
+
+// makeToken builds a JWT-shaped runtime token so extractBackendIDs succeeds.
+func makeToken(wfRun, wfJob string) string {
+	payload := map[string]interface{}{
+		"scp": fmt.Sprintf("Actions.Results:%s:%s", wfRun, wfJob),
+	}
+	data, _ := json.Marshal(payload)
+	encoded := base64.RawURLEncoding.EncodeToString(data)
+	return "header." + encoded + ".sig"
+}
 
 // tokenWithPayload builds a JWT-shaped token whose payload is the JSON of v, so
 // tests can craft arbitrary scp claims for extractBackendIDs.
@@ -90,64 +107,64 @@ func TestUpload_ErrorChain(t *testing.T) {
 	token := makeToken("wf-1", "job-1")
 
 	t.Run("bad runtime token fails backend ID extraction", func(t *testing.T) {
-		cfg := artifact.Config{RuntimeToken: "notajwt", ResultsURL: "http://localhost/results"}
-		err := artifact.Upload(ctx, cfg, &http.Client{}, "art", t.TempDir())
+		cfg := Config{RuntimeToken: "notajwt", ResultsURL: "http://localhost/results"}
+		err := upload(ctx, cfg, &http.Client{}, "art", t.TempDir())
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "extracting backend IDs")
 	})
 
 	t.Run("bad results URL fails origin parse", func(t *testing.T) {
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: "http://\x00bad"}
-		err := artifact.Upload(ctx, cfg, &http.Client{}, "art", t.TempDir())
+		cfg := Config{RuntimeToken: token, ResultsURL: "http://\x00bad"}
+		err := upload(ctx, cfg, &http.Client{}, "art", t.TempDir())
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "parsing ResultsURL")
 	})
 
 	t.Run("CreateArtifact non-2xx", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{createStatus: http.StatusInternalServerError})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
-		err := artifact.Upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		err := upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "CreateArtifact")
 	})
 
 	t.Run("CreateArtifact missing signed_upload_url", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{createRespJSON: `{"ok":true}`})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
-		err := artifact.Upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		err := upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no signed_upload_url")
 	})
 
 	t.Run("zipDir fails on missing staging dir", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
 		missing := filepath.Join(t.TempDir(), "does-not-exist")
-		err := artifact.Upload(ctx, cfg, srv.Client(), "art", missing)
+		err := upload(ctx, cfg, srv.Client(), "art", missing)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "zipping staging dir")
 	})
 
 	t.Run("putBlob upload fails", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{putStatus: http.StatusInternalServerError})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
-		err := artifact.Upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		err := upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "uploading artifact")
 	})
 
 	t.Run("FinalizeArtifact fails", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{finalizeStatus: http.StatusInternalServerError})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
-		err := artifact.Upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		err := upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "FinalizeArtifact")
 	})
 
 	t.Run("full success", func(t *testing.T) {
 		srv := newUploadServer(t, uploadStub{})
-		cfg := artifact.Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
-		require.NoError(t, artifact.Upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t)))
+		cfg := Config{RuntimeToken: token, ResultsURL: srv.URL + "/results"}
+		require.NoError(t, upload(ctx, cfg, srv.Client(), "art", stagingWithFile(t)))
 	})
 }
 
@@ -180,7 +197,7 @@ func TestExtractBackendIDs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			run, job, err := artifact.ExtractBackendIDs(tt.token)
+			run, job, err := extractBackendIDs(tt.token)
 			if tt.wantErrIn != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErrIn)
@@ -195,13 +212,13 @@ func TestExtractBackendIDs(t *testing.T) {
 
 func TestResultsOrigin(t *testing.T) {
 	t.Run("valid URL returns scheme and host", func(t *testing.T) {
-		origin, err := artifact.ResultsOrigin("https://results.example.com/path")
+		origin, err := resultsOrigin("https://results.example.com/path")
 		require.NoError(t, err)
 		assert.Equal(t, "https://results.example.com", origin)
 	})
 
 	t.Run("control character fails parse", func(t *testing.T) {
-		_, err := artifact.ResultsOrigin("http://\x00bad")
+		_, err := resultsOrigin("http://\x00bad")
 		require.Error(t, err)
 	})
 }
@@ -210,18 +227,18 @@ func TestPostJSON_ErrorPaths(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("unmarshalable body", func(t *testing.T) {
-		_, err := artifact.PostJSON(ctx, &http.Client{}, "http://localhost", "tok", make(chan int))
+		_, err := postJSON(ctx, &http.Client{}, "http://localhost", "tok", make(chan int))
 		require.Error(t, err)
 	})
 
 	t.Run("bad endpoint fails request build", func(t *testing.T) {
-		_, err := artifact.PostJSON(ctx, &http.Client{}, "http://\x00", "tok", map[string]string{"a": "b"})
+		_, err := postJSON(ctx, &http.Client{}, "http://\x00", "tok", map[string]string{"a": "b"})
 		require.Error(t, err)
 	})
 
 	t.Run("transport error", func(t *testing.T) {
 		hc := &http.Client{Transport: errRoundTripper{}}
-		_, err := artifact.PostJSON(ctx, hc, "http://example.test", "tok", map[string]string{})
+		_, err := postJSON(ctx, hc, "http://example.test", "tok", map[string]string{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "POST")
 	})
@@ -231,7 +248,7 @@ func TestPostJSON_ErrorPaths(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}))
 		t.Cleanup(srv.Close)
-		_, err := artifact.PostJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
+		_, err := postJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "returned 500")
 	})
@@ -241,7 +258,7 @@ func TestPostJSON_ErrorPaths(t *testing.T) {
 			_, _ = io.WriteString(w, "not json")
 		}))
 		t.Cleanup(srv.Close)
-		_, err := artifact.PostJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
+		_, err := postJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "decoding response")
 	})
@@ -251,7 +268,7 @@ func TestPostJSON_ErrorPaths(t *testing.T) {
 			_, _ = io.WriteString(w, `{"k":"v"}`)
 		}))
 		t.Cleanup(srv.Close)
-		out, err := artifact.PostJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
+		out, err := postJSON(ctx, srv.Client(), srv.URL, "tok", map[string]string{})
 		require.NoError(t, err)
 		assert.Equal(t, "v", out["k"])
 	})
@@ -261,13 +278,13 @@ func TestPutBlob_ErrorPaths(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("bad endpoint fails request build", func(t *testing.T) {
-		err := artifact.PutBlob(ctx, &http.Client{}, "http://\x00", []byte("x"))
+		err := putBlob(ctx, &http.Client{}, "http://\x00", []byte("x"))
 		require.Error(t, err)
 	})
 
 	t.Run("transport error", func(t *testing.T) {
 		hc := &http.Client{Transport: errRoundTripper{}}
-		err := artifact.PutBlob(ctx, hc, "http://example.test", []byte("x"))
+		err := putBlob(ctx, hc, "http://example.test", []byte("x"))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "PUT")
 	})
@@ -277,7 +294,7 @@ func TestPutBlob_ErrorPaths(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}))
 		t.Cleanup(srv.Close)
-		err := artifact.PutBlob(ctx, srv.Client(), srv.URL, []byte("x"))
+		err := putBlob(ctx, srv.Client(), srv.URL, []byte("x"))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "returned 500")
 	})
@@ -287,6 +304,6 @@ func TestPutBlob_ErrorPaths(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 		}))
 		t.Cleanup(srv.Close)
-		require.NoError(t, artifact.PutBlob(ctx, srv.Client(), srv.URL, []byte("x")))
+		require.NoError(t, putBlob(ctx, srv.Client(), srv.URL, []byte("x")))
 	})
 }

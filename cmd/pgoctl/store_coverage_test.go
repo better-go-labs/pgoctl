@@ -1,10 +1,14 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Better-Go-Labs/pgoctl/internal/store"
@@ -399,4 +403,296 @@ func TestStoreResolve_RepoError(t *testing.T) {
 			assert.Contains(t, stderr, "error:")
 		})
 	}
+}
+
+// TestStoreResolve_PublishBranchFallback covers the branch where --publish-branch
+// is unset and pb falls back to info.DefaultBranch for the github-release backend.
+func TestStoreResolve_PublishBranchFallback(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "tok")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"default_branch":"main","visibility":"private"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	stdout, _, err := executeCmd(t,
+		"store", "resolve",
+		"--repo", "o/r",
+		"--api-url", srv.URL,
+		"--mode", "collect",
+		"--branch", "main",
+		// no --publish-branch: must fall back to DefaultBranch from API
+	)
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "publish=true")
+}
+
+// TestStorePublish_ExitTwoValidation covers the exit-2 paths in publish that
+// fire after lookback/runID validation but before the store call.
+func TestStorePublish_ExitTwoValidation(t *testing.T) {
+	validProfile := writeTempFile(t, storetest.NewProfile(t, 100))
+	badPprof := writeTempFile(t, []byte("not a pprof"))
+
+	tests := []struct {
+		name        string
+		args        []string
+		useOverride bool
+	}{
+		{
+			name:        "max-profiles zero",
+			args:        []string{"store", "publish", "--repo", "o/r", "--run-id", "1-1", "--max-profiles", "0", "--profile", "/dev/null"},
+			useOverride: true,
+		},
+		{
+			name:        "bad repo key error",
+			args:        []string{"store", "publish", "--repo", "bad", "--run-id", "1-1", "--profile", "/dev/null"},
+			useOverride: true,
+		},
+		{
+			name:        "bad today date",
+			args:        []string{"store", "publish", "--repo", "o/r", "--run-id", "1-1", "--profile", "/dev/null", "--today", "nope"},
+			useOverride: true,
+		},
+		{
+			name:        "profile file not found",
+			args:        []string{"store", "publish", "--repo", "o/r", "--run-id", "1-1", "--profile", "/no/such/profile.pprof"},
+			useOverride: true,
+		},
+		{
+			name:        "bad pprof data",
+			args:        []string{"store", "publish", "--repo", "o/r", "--run-id", "1-1", "--profile", badPprof},
+			useOverride: true,
+		},
+		{
+			name: "makeStore unknown backend",
+			args: []string{"store", "publish", "--store", "bogus", "--repo", "o/r", "--run-id", "1-1", "--profile", validProfile},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.useOverride {
+				withStore(t, storetest.NewMemory())
+			}
+			_, _, err := executeCmd(t, tt.args...)
+			require.Error(t, err)
+			code, ok := isExitError(err)
+			require.True(t, ok)
+			assert.Equal(t, 2, code)
+		})
+	}
+}
+
+// TestStorePublish_PruneErrWarning covers the PruneErr warning path in publish
+// when pruning old days fails during a successful publish.
+func TestStorePublish_PruneErrWarning(t *testing.T) {
+	s := storetest.NewMemory()
+	withStore(t, s)
+	profileFile := writeTempFile(t, storetest.NewProfile(t, 100))
+
+	for _, item := range []struct{ date, id string }{
+		{"2026-05-01", "100-1"},
+		{"2026-05-02", "200-1"},
+	} {
+		_, _, err := executeCmd(t,
+			"store", "publish",
+			"--repo", "o/r",
+			"--profile", profileFile,
+			"--run-id", item.id,
+			"--today", item.date,
+			"--max-profiles", "1",
+			"--out", filepath.Join(t.TempDir(), "default.pgo"),
+		)
+		require.NoError(t, err)
+	}
+
+	storetest.Arm(s, storetest.FailDeleteDay())
+
+	_, stderr, err := executeCmd(t,
+		"store", "publish",
+		"--repo", "o/r",
+		"--profile", profileFile,
+		"--run-id", "300-1",
+		"--today", "2026-05-03",
+		"--max-profiles", "1",
+		"--out", filepath.Join(t.TempDir(), "default.pgo"),
+	)
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "::warning::prune:")
+}
+
+// TestStorePublish_WriteDefaultError covers the exit-1 when writing the merged
+// default.pgo fails because the destination is a directory.
+func TestStorePublish_WriteDefaultError(t *testing.T) {
+	withStore(t, storetest.NewMemory())
+	profileFile := writeTempFile(t, storetest.NewProfile(t, 100))
+
+	_, _, err := executeCmd(t,
+		"store", "publish",
+		"--repo", "o/r",
+		"--profile", profileFile,
+		"--run-id", "1-1",
+		"--out", t.TempDir(), // existing directory → rename fails
+	)
+	require.Error(t, err)
+	code, ok := isExitError(err)
+	require.True(t, ok)
+	assert.Equal(t, 1, code)
+}
+
+// TestStoreRestore_GenericError covers the exit-1 path when store.Restore
+// returns a non-ErrNoSnapshot error.
+func TestStoreRestore_GenericError(t *testing.T) {
+	s := storetest.NewMemory()
+	withStore(t, s)
+	storetest.Arm(s, storetest.FailListNext())
+
+	_, stderr, err := executeCmd(t,
+		"store", "restore",
+		"--repo", "o/r",
+		"--out", filepath.Join(t.TempDir(), "out.pgo"),
+	)
+	require.Error(t, err)
+	code, ok := isExitError(err)
+	require.True(t, ok)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "error:")
+}
+
+// TestStoreRestore_LegacyArtifact covers the legacy artifact fallback path
+// when store.Restore returns ErrNoSnapshot and the store is an *artifact.Store
+// with a configured legacy artifact name.
+func TestStoreRestore_LegacyArtifact(t *testing.T) {
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	zf, err := zw.Create(store.AssetDefault)
+	require.NoError(t, err)
+	_, err = zf.Write([]byte("profile-bytes"))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	zipData := zipBuf.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/zip") {
+			w.Header().Set("Content-Type", "application/zip")
+			_, _ = w.Write(zipData)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("name") == "old-pgo" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"total_count": 1,
+				"artifacts": []interface{}{map[string]interface{}{
+					"id": int64(1), "name": "old-pgo",
+					"expired":    false,
+					"created_at": "2026-01-01T00:00:00Z",
+				}},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"total_count": 0, "artifacts": []interface{}{},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	outPath := filepath.Join(t.TempDir(), "restored.pgo")
+	_, stderr, err := executeCmd(t,
+		"store", "restore",
+		"--store", "artifact",
+		"--repo", "o/r",
+		"--api-url", srv.URL,
+		"--legacy-artifact", "old-pgo",
+		"--out", outPath,
+	)
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "restored legacy artifact old-pgo")
+}
+
+// TestStoreRestore_WriteError covers the exit-1 when writing the restored
+// profile fails because the destination is a directory.
+func TestStoreRestore_WriteError(t *testing.T) {
+	s := storetest.NewMemory()
+	withStore(t, s)
+	profileFile := writeTempFile(t, storetest.NewProfile(t, 100))
+
+	_, _, err := executeCmd(t,
+		"store", "publish",
+		"--repo", "o/r",
+		"--profile", profileFile,
+		"--run-id", "1-1",
+		"--out", filepath.Join(t.TempDir(), "default.pgo"),
+	)
+	require.NoError(t, err)
+
+	_, _, err = executeCmd(t,
+		"store", "restore",
+		"--repo", "o/r",
+		"--out", t.TempDir(), // existing directory → rename fails
+	)
+	require.Error(t, err)
+	code, ok := isExitError(err)
+	require.True(t, ok)
+	assert.Equal(t, 1, code)
+}
+
+// TestStoreExclude_PruneErrWarning covers the PruneErr warning in exclude.
+// The target day is published with maxProfiles=1; two more-recent days are added
+// so the post-exclude prune (using the target's maxProfiles=1) must delete at
+// least one day. FailDeleteDay injects an error on that deletion.
+func TestStoreExclude_PruneErrWarning(t *testing.T) {
+	s := storetest.NewMemory()
+	withStore(t, s)
+	profileFile := writeTempFile(t, storetest.NewProfile(t, 100))
+
+	// Publish the target day with two runs (maxProfiles=1 goes into its manifest).
+	for _, id := range []string{"100-1", "100-2"} {
+		_, _, err := executeCmd(t,
+			"store", "publish",
+			"--repo", "o/r",
+			"--profile", profileFile,
+			"--run-id", id,
+			"--today", "2026-11-20",
+			"--max-profiles", "1",
+			"--out", filepath.Join(t.TempDir(), "default.pgo"),
+		)
+		require.NoError(t, err)
+	}
+
+	// Add two more-recent days with a generous maxProfiles so they survive publish.
+	for _, item := range []struct{ date, id string }{
+		{"2026-11-21", "200-1"},
+		{"2026-11-22", "300-1"},
+	} {
+		_, _, err := executeCmd(t,
+			"store", "publish",
+			"--repo", "o/r",
+			"--profile", profileFile,
+			"--run-id", item.id,
+			"--today", item.date,
+			"--max-profiles", "7",
+			"--out", filepath.Join(t.TempDir(), "default.pgo"),
+		)
+		require.NoError(t, err)
+	}
+
+	storetest.Arm(s, storetest.FailDeleteDay())
+
+	// Excluding 100-1 from "2026-11-20" triggers Prune with maxProfiles=1 from
+	// the target's manifest. With 3 days in the store, Prune must delete at least
+	// one; FailDeleteDay injects an error so result.PruneErr is set.
+	_, stderr, err := executeCmd(t,
+		"store", "exclude",
+		"--repo", "o/r",
+		"--date", "2026-11-20",
+		"--run", "100-1",
+	)
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "::warning::prune:")
+}
+
+// TestWriteTempThenRename_RenameError covers the rename-fails path in
+// writeTempThenRename when the destination is an existing directory.
+func TestWriteTempThenRename_RenameError(t *testing.T) {
+	err := writeTempThenRename(t.TempDir(), []byte("x"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "renaming temp file")
 }

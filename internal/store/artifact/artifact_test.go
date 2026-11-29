@@ -785,41 +785,6 @@ func TestDeleteDay_404_IsErrNotFound(t *testing.T) {
 	assert.True(t, errors.Is(err, store.ErrNotFound), "404 on delete must wrap ErrNotFound, got: %v", err)
 }
 
-// TestRestoreLegacy_DecompressionLimitExceeded verifies that RestoreLegacy
-// rejects a zip entry whose uncompressed size exceeds the per-entry limit
-// (G110: decompression bomb guard).
-func TestRestoreLegacy_DecompressionLimitExceeded(t *testing.T) {
-	// Lower the limit so the test does not allocate 512 MiB.
-	orig := *artifact.MaxZipEntrySize
-	*artifact.MaxZipEntrySize = 4096
-	t.Cleanup(func() { *artifact.MaxZipEntrySize = orig })
-
-	// Build a zip where default.pgo is twice the test limit.
-	oversized := bytes.Repeat([]byte("X"), 8192)
-	zipData := makeZip(map[string][]byte{store.AssetDefault: oversized})
-
-	fakeAPI := newFakeArtifactAPI()
-	id := fakeAPI.alloc()
-	fakeAPI.artifacts = append(fakeAPI.artifacts,
-		&fakeArtifact{id: id, name: "old-profiles", createdAt: time.Now()},
-	)
-	fakeAPI.zips[id] = zipData
-
-	apiSrv := httptest.NewServer(fakeAPI)
-	t.Cleanup(apiSrv.Close)
-	cfg := artifact.Config{
-		Key:        store.Key{Repo: "o/r", Prefix: "profile"},
-		APIURL:     apiSrv.URL,
-		LegacyName: "old-profiles",
-	}
-	s := artifact.NewWithHTTPClient(cfg, apiSrv.Client())
-
-	var buf bytes.Buffer
-	err := s.RestoreLegacy(context.Background(), &buf)
-	require.Error(t, err, "oversized entry must be rejected as a possible decompression bomb")
-	assert.ErrorContains(t, err, "decompression limit")
-}
-
 // makeZip64WithHugeSize builds a minimal ZIP64 archive containing one file
 // named name with a declared (but not actual) uncompressed size of hugeSize.
 // The actual file data is empty; only the central-directory metadata is
