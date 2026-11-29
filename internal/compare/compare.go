@@ -41,16 +41,24 @@ type Report struct {
 }
 
 // GateConfig holds the thresholds used to decide the verdict.
+//
+// These thresholds operate on CPU-attribution deltas from pprof profile
+// comparison -- they are NOT benchmark wall-clock deltas. A separate
+// wall-clock gate (e.g. benchstat p-value + magnitude check) should be
+// applied to micro-benchmark results before drawing deployment conclusions.
+// Conflating the two quantities requires different thresholds: CPU-profile
+// attribution shifts of 3-8% are typical for PGO, whereas wall-clock noise
+// on shared infra often exceeds 10% even without any code change.
 type GateConfig struct {
-	MinCPUImprovement float64 // relative % improvement required for Promote
-	MinCPURegression  float64 // relative % regression required for Rollback (independent of MinCPUImprovement)
+	MinCPUImprovement float64 // relative % CPU-attribution improvement required for Promote
+	MinCPURegression  float64 // relative % CPU-attribution regression required for Rollback (independent of MinCPUImprovement)
 	MinCPUPercent     float64 // drop functions below this CPU %% share in BOTH profiles (<= 0 disables)
 	TopN              int     // number of function deltas to include in output
 }
 
 // DefaultGateConfig returns a GateConfig with sensible default thresholds.
 func DefaultGateConfig() GateConfig {
-	return GateConfig{MinCPUImprovement: 10.0, MinCPURegression: 10.0, TopN: 10}
+	return GateConfig{MinCPUImprovement: 3.0, MinCPURegression: 3.0, MinCPUPercent: 1.0, TopN: 10}
 }
 
 // ProfileFiles loads two pprof files and compares CPU function attribution.
@@ -127,8 +135,15 @@ func compareProfiles(base, cand *profile.Profile, gate GateConfig) *Report {
 		}
 	}
 
+	// Rank by CPU share moved, in percentage points. Ranking by relative
+	// delta put near-zero functions first (0.01% to 0.05% reads as +400%).
 	sort.Slice(deltas, func(i, j int) bool {
-		return math.Abs(deltas[i].DeltaPct) > math.Abs(deltas[j].DeltaPct)
+		mi := math.Abs(deltas[i].CandPct - deltas[i].BasePct)
+		mj := math.Abs(deltas[j].CandPct - deltas[j].BasePct)
+		if mi != mj {
+			return mi > mj
+		}
+		return deltas[i].Function < deltas[j].Function
 	})
 
 	top := gate.TopN

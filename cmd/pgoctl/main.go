@@ -41,17 +41,29 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newCollectCmd())
 	root.AddCommand(newExplainCmd())
 	root.AddCommand(newLeverageCheckCmd())
+	root.AddCommand(newStoreCmd())
 	return root
 }
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
 		if code, ok := isExitError(err); ok {
+			// exitError paths print their own message, or are verdicts.
 			os.Exit(code)
 		}
-		// cobra parse/usage error — already printed by cobra
+		// SilenceErrors is set, so cobra printed nothing: flag and argument
+		// errors and plain RunE errors would otherwise exit 2 silently.
+		printError(err)
 		os.Exit(2)
 	}
+}
+
+func printError(err error) {
+	if jsonOutput {
+		_ = json.NewEncoder(os.Stderr).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	fmt.Fprintf(os.Stderr, "error: %s\n", err)
 }
 
 func newValidateCmd() *cobra.Command {
@@ -206,6 +218,7 @@ func newValidateCmd() *cobra.Command {
 func newMergeCmd() *cobra.Command {
 	var strategy string
 	var recencyWeight float64
+	var minWeight float64
 	var halfLifeH float64
 	var dropInvalid bool
 	var out string
@@ -218,6 +231,7 @@ func newMergeCmd() *cobra.Command {
 			opts := merge.Options{
 				Strategy:      merge.Strategy(strategy),
 				RecencyWeight: recencyWeight,
+				MinWeight:     minWeight,
 				HalfLife:      time.Duration(halfLifeH * float64(time.Hour)),
 				DropInvalid:   dropInvalid,
 			}
@@ -268,10 +282,12 @@ func newMergeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&strategy, "strategy", "weighted", "merge strategy: weighted|latest|union")
-	cmd.Flags().Float64Var(&recencyWeight, "recency-weight", 2.0, "multiplier for most recent profile")
+	cmd.Flags().Float64Var(&recencyWeight, "recency-weight", 2.0, "must be positive; deprecated - use --min-weight instead")
+	cmd.Flags().Float64Var(&minWeight, "min-weight", 0.125, "minimum scale factor for very-old profiles (weighted strategy)")
 	cmd.Flags().Float64Var(&halfLifeH, "half-life", 24.0, "recency decay half-life in hours")
 	cmd.Flags().BoolVar(&dropInvalid, "drop-invalid", false, "skip unparseable profiles instead of failing")
 	cmd.Flags().StringVar(&out, "out", "default.pgo", "output path (- for stdout)")
+	_ = cmd.Flags().MarkDeprecated("recency-weight", "use --min-weight to set the floor weight for old profiles")
 	return cmd
 }
 
@@ -301,7 +317,8 @@ Verdict:
   neutral  — within both thresholds
 
 --min-cpu-percent drops functions whose CPU share is below the given %% in
-BOTH profiles before comparing (default 0 = no filtering).`,
+BOTH profiles before comparing (default 1; 0 disables filtering). The top
+deltas are ranked by CPU share moved, in percentage points.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
 			gate := compare.GateConfig{
@@ -347,9 +364,9 @@ BOTH profiles before comparing (default 0 = no filtering).`,
 			return nil
 		},
 	}
-	cmd.Flags().Float64Var(&minImprovement, "min-improvement", 10.0, "min relative CPU %% improvement to promote")
-	cmd.Flags().Float64Var(&minRegression, "min-regression", 10.0, "min relative CPU %% regression to rollback (independent of --min-improvement)")
-	cmd.Flags().Float64Var(&minCPUPercent, "min-cpu-percent", 0.0, "drop functions below this CPU %% share in both profiles (0 = no filtering)")
+	cmd.Flags().Float64Var(&minImprovement, "min-improvement", 3.0, "min relative CPU %% improvement to promote (CPU-attribution delta, not wall-clock)")
+	cmd.Flags().Float64Var(&minRegression, "min-regression", 3.0, "min relative CPU %% regression to rollback (independent of --min-improvement)")
+	cmd.Flags().Float64Var(&minCPUPercent, "min-cpu-percent", 1.0, "drop functions below this CPU %% share in both profiles (0 = no filtering)")
 	cmd.Flags().IntVar(&topN, "top", 10, "number of function deltas to show")
 	return cmd
 }
