@@ -2,7 +2,7 @@
 
 Owner: Gyanesh. Drafted by main (foreman). Status: DRAFT for review, 2026-12-01 (updated 2026-12-02).
 
-This is the HLD, the *how*. The product-level [PRD doc](face-gallery-prd.md) is the *what* and *why*; section 18 below holds the Design System (Design OS stage 2).
+This is the HLD, the *how* at the box level. The product-level [PRD doc](face-gallery-prd.md) is the *what* and *why*; section 18 holds the Design System (Design OS stage 2); section 19 is the LLD, the *how* at the code level (packages, interfaces, signatures, flow call-order, error mapping, test list), ready for review before dev writes P1-P3.
 
 ## Index
 
@@ -24,6 +24,7 @@ This is the HLD, the *how*. The product-level [PRD doc](face-gallery-prd.md) is 
 16. [Pricing, MRR, breakeven](#16-pricing-predicted-mrr-and-breakeven)
 17. [Next step](#17-next-step)
 18. [Frontend: design system (Design OS)](#18-frontend-design-system-design-os-stage-2)
+19. [Low-Level Design (LLD)](#19-low-level-design-lld) - package layout, types + sentinel errors, interfaces, flow call-order (F1-F8), R2 adapter + error mapping, InsightFace sidecar contract, pgvector query, HTTP surface, per-package test list, open questions
 
 ## 1. What we are building
 
@@ -70,14 +71,14 @@ Data flow, user: login -> (first time) capture selfie -> embed -> nearest-neighb
 
 ## 3a. v1 deployment architecture (decided 2026-12-01)
 
-Decisions locked with Gyanesh: processing runs on a single rented ~€10/mo server (Hetzner-class), storage is R2, and image bytes never transit our server. The key principle is separating the **data plane** (image bytes, browser <-> R2 direct) from the **control plane** (the auth/authorization decision, which must live on our box because only it holds the ACL). "No middleware" means no byte-proxy, not no auth endpoint: the auth surface is about three small routes, not a layer the files pass through.
+Decisions locked with Gyanesh: processing runs on a single rented ~EUR10/mo server (Hetzner-class), storage is R2, and image bytes never transit our server. The key principle is separating the **data plane** (image bytes, browser <-> R2 direct) from the **control plane** (the auth/authorization decision, which must live on our box because only it holds the ACL). "No middleware" means no byte-proxy, not no auth endpoint: the auth surface is about three small routes, not a layer the files pass through.
 
-**One box runs everything:** the app/API (login + URL minting), the InsightFace processor, and Postgres + pgvector, all co-located on the €10 server. Cloudflare provides storage (R2) and edge only; it does not run the model (Workers cannot host InsightFace: no native libs, CPU/time/memory caps, no GPU).
+**One box runs everything:** the app/API (login + URL minting), the InsightFace processor, and Postgres + pgvector, all co-located on the EUR10 server. Cloudflare provides storage (R2) and edge only; it does not run the model (Workers cannot host InsightFace: no native libs, CPU/time/memory caps, no GPU).
 
 Upload flow (bytes go browser -> R2 directly):
 1. User logs in; the box issues a session/JWT. (The one piece that must live on the server.)
 2. Browser asks the box for an upload; box checks the session and mints a **presigned PUT URL** (R2 is S3-compatible) scoped to one object key, ~5-min expiry.
-3. Browser PUTs the file straight to R2. The bytes never touch the €10 box.
+3. Browser PUTs the file straight to R2. The bytes never touch the EUR10 box.
 4. The upload fires an R2 event notification -> Cloudflare Queue -> the box consumes it, pulls the object (R2 egress is free), runs InsightFace, writes embedding + matches to Postgres. v1-simple variant: the browser pings the box "done, key X" and the box enqueues locally.
 
 Download / serving with the face ACL:
@@ -191,7 +192,7 @@ Generated at ingest, not on the fly. Roughly 320 px longest-edge WebP, stored un
 ## 8. Risks and decisions I need from you
 
 1. **Biometric privacy and consent (biggest one).** Face embeddings are sensitive personal/biometric data. Several jurisdictions (GDPR, BIPA, others) regulate storing them hard: you likely need explicit consent at enrol, a retention policy, and a delete-my-data path. This shapes the schema and the auth flow, so decide the posture early.
-2. **Processing compute. DECIDED: dedicated ~€10/mo rented server, CPU, co-locating app + InsightFace + Postgres (section 3a).** On CPU, SCRFD+ArcFace is roughly 100-300 ms per image, so the one-time backlog of ~25k images is a few CPU-hours spread over a day; trickle uploads after that are trivial. Live caveat: during the backlog crunch the box is pegged and the app will be sluggish, so run the backlog off-hours or rate-limit it. RAM is the real constraint, not cost (see cost section): model weights (~1-2 GB) + Postgres + app on one small box is tight, so pick a 4 GB+ tier and bump a slider if it squeezes, rather than adding a second box.
+2. **Processing compute. DECIDED: dedicated ~EUR10/mo rented server, CPU, co-locating app + InsightFace + Postgres (section 3a).** On CPU, SCRFD+ArcFace is roughly 100-300 ms per image, so the one-time backlog of ~25k images is a few CPU-hours spread over a day; trickle uploads after that are trivial. Live caveat: during the backlog crunch the box is pegged and the app will be sluggish, so run the backlog off-hours or rate-limit it. RAM is the real constraint, not cost (see cost section): model weights (~1-2 GB) + Postgres + app on one small box is tight, so pick a 4 GB+ tier and bump a slider if it squeezes, rather than adding a second box.
 3. **Self-hosted model vs AWS Rekognition.** Cost and control vs operational ease. My lean is self-host; happy to be overruled if you want it standing up fast.
 4. **Acceptable false-positive behaviour.** How bad is one wrong photo shown to the wrong user? Drives the threshold and whether we require user confirmation on weak matches.
 5. **How the 100 GB arrives.** One-time bulk import from a drive, or ongoing user uploads, or both? Changes the ingest design.
@@ -205,26 +206,26 @@ Generated at ingest, not on the fly. Roughly 320 px longest-edge WebP, stored un
 
 ## 10. Cost estimate (REVISED 2026-12-02 for 25-50 GB/user)
 
-**The €10 single-box estimate is withdrawn.** It assumed 100 GB total. The real target is **25-50 GB per owner for 100-1000 owners = 2.5 TB to 50 TB total**, 25x to 500x larger. At ~4 MB/photo that is ~625k to ~12.5M photos, and at a few faces each, ~2M to ~37M face vectors. This no longer fits a shared 2-4 GB VPS; it needs a real box (low end) up to a multi-box split with a GPU batch (high end). The 10-50x range in the requirement is roughly a 10x range in monthly cost, so the target has to be pinned.
+**The EUR10 single-box estimate is withdrawn.** It assumed 100 GB total. The real target is **25-50 GB per owner for 100-1000 owners = 2.5 TB to 50 TB total**, 25x to 500x larger. At ~4 MB/photo that is ~625k to ~12.5M photos, and at a few faces each, ~2M to ~37M face vectors. This no longer fits a shared 2-4 GB VPS; it needs a real box (low end) up to a multi-box split with a GPU batch (high end). The 10-50x range in the requirement is roughly a 10x range in monthly cost, so the target has to be pinned.
 
 Assumptions: ~4 MB/photo, ~3 detectable faces/photo, R2 at $0.015/GB/mo with zero egress, CPU embed ~0.25 s/image/core.
 
-**LOW tier — SELECTED 2026-12-02 (build target). Architect for HIGH so scaling to 1000 is adding hardware, not a rewrite.**
+**LOW tier -- SELECTED 2026-12-02 (build target). Architect for HIGH so scaling to 1000 is adding hardware, not a rewrite.**
 
-**LOW tier — 100 owners x 25 GB = 2.5 TB (~625k photos, ~2M vectors)**
+**LOW tier -- 100 owners x 25 GB = 2.5 TB (~625k photos, ~2M vectors)**
 - R2 storage: 2,500 GB x $0.015 = ~$38/mo.
-- Compute: one dedicated box, ~32 GB RAM (e.g. Hetzner dedicated ~€50/mo) running app + Postgres/pgvector + processing. pgvector at ~2M vectors fits in RAM (~8-12 GB with HNSW).
+- Compute: one dedicated box, ~32 GB RAM (e.g. Hetzner dedicated ~EUR50/mo) running app + Postgres/pgvector + processing. pgvector at ~2M vectors fits in RAM (~8-12 GB with HNSW).
 - One-time backlog: 625k images ~ a few CPU-hours to a day on the box's many cores. ~$0 extra cash.
 - **Total: ~$95-110/month.**
 
-**HIGH tier — 1000 owners x 50 GB = 50 TB (~12.5M photos, ~37M vectors)**
+**HIGH tier -- 1000 owners x 50 GB = 50 TB (~12.5M photos, ~37M vectors)**
 - R2 storage: 50,000 GB x $0.015 = **~$750/mo** (this dominates).
-- Vector DB: 37M x 512-d ~ 75 GB raw, ~150-220 GB with an HNSW index. Needs a 256 GB box or a dedicated/quantized vector store (Qdrant/Milvus, or pgvector with on-disk/quantized index). ~€180-220/mo.
-- App + processing box: ~€50/mo.
+- Vector DB: 37M x 512-d ~ 75 GB raw, ~150-220 GB with an HNSW index. Needs a 256 GB box or a dedicated/quantized vector store (Qdrant/Milvus, or pgvector with on-disk/quantized index). ~EUR180-220/mo.
+- App + processing box: ~EUR50/mo.
 - One-time backlog: 12.5M images is a real batch. Rent GPU(s) for the ingest (~$0.5-1.5/hr); roughly 1-5 GPU-days -> a few hundred $ one-time. Ongoing uploads are a trickle, CPU keeps up.
 - **Total: ~$1,000-1,100/month + a few hundred $ one-time.**
 
-**MID anchor — ~500 owners x 35 GB ≈ 17.5 TB:** R2 ~$260 + box ~€120 -> **~$400/mo.**
+**MID anchor -- ~500 owners x 35 GB ~= 17.5 TB:** R2 ~$260 + box ~EUR120 -> **~$400/mo.**
 
 Still cheap relative to managed face APIs (Rekognition would be per-image on millions of images plus S3 egress), but the storage line at the high end is unavoidable: 50 TB costs what 50 TB costs. **Which tier we target changes the architecture** (single box + pgvector vs multi-box + dedicated vector store + GPU batch), so it is the decision to pin before dispatch.
 
@@ -232,13 +233,13 @@ Still cheap relative to managed face APIs (Rekognition would be per-image on mil
 
 We do not stand up the full LOW rig on day one. The three concerns scale independently, so we add cost only when load demands it:
 
-- **Serving/control plane** (auth, mint presigned URLs, gallery, progress API): always-on but tiny, because it is never in the byte path. A ~€10 box (2-4 GB) handles it indefinitely.
+- **Serving/control plane** (auth, mint presigned URLs, gallery, progress API): always-on but tiny, because it is never in the byte path. A ~EUR10 box (2-4 GB) handles it indefinitely.
 - **Processing** (detect + embed): bursty, not 24/7. This is where on-demand compute wins (below).
 - **Vector DB** (pgvector): always-on, RAM grows with vectors. Small early, split out when it grows.
 
 **Stage 0 - launch (a handful of hosts):** one modest box doing everything (serving + on-pod Postgres/pgvector + throttled processing). ~$15-40/mo + R2 storage (which grows with data). Viable because of throttled processing with a progress bar (below).
 
-**Stage 1 - traction:** split the serving box (~€10) from the DB (managed Supabase or a bigger DB box) and move processing to on-demand burst workers. ~$80-120/mo.
+**Stage 1 - traction:** split the serving box (~EUR10) from the DB (managed Supabase or a bigger DB box) and move processing to on-demand burst workers. ~$80-120/mo.
 
 **Stage 2 - scale / HIGH:** dedicated vector store (Qdrant or big-RAM box) + GPU burst + R2 cold tiering. ~$1k/mo at 50 TB.
 
@@ -436,7 +437,7 @@ Built with the **Design OS** process (buildermethods/design-os): Product Plannin
 
 **Direction options (preview in the Frontend tab):**
 - **Celebration** (*SELECTED*, festive): warm base `#FFF7F0`, raspberry primary `#E23E6B`, confetti pops gold `#F2B705` + teal `#17B6A8`, ink `#1E1726`, hairline `#EADFD6`; characterful display (Clash Display / Space Grotesk) + grotesk body. Un-slopped: solid confetti pops, never gradients/glows; AA contrast; photos still lead. Dark festive variant for night events.
-- **Gallery Noir** (linear-precision, sober alternate): obsidian canvas `#08090A`, surface `#16181B`, luminance hairline `#24282E`, single amber accent `#E0A33E`; Söhne/Inter tight tracking, tabular-nums; elevation via borders. Photos glow on near-black.
+- **Gallery Noir** (linear-precision, sober alternate): obsidian canvas `#08090A`, surface `#16181B`, luminance hairline `#24282E`, single amber accent `#E0A33E`; Sohne/Inter tight tracking, tabular-nums; elevation via borders. Photos glow on near-black.
 - **Album Editorial** (warm-editorial): paper `#F6F1E7`, ink `#1F1B16`, hairline `#D8CFBE`, clay accent `#B5553B`; Fraunces/Source Serif display + Inter body, generous measure. A printed wedding album on screen.
 - **Field Orange** (teenage-engineering): canvas `#ECEBE6`, ink/border `#141414`, international orange `#FF4F00`, signal yellow `#FFD400`; monospace uppercase labels + grotesk body, square corners, hard borders. Tactile, memorable, great for party mode.
 - **Studio Mono** (vercel-monochrome): canvas `#0A0A0A`, surface `#141414`, border `#2A2A2A`, text `#FAFAFA`, no brand hue, status colour only. Maximum deference to the photos.
@@ -456,6 +457,386 @@ Each archetype ships full surface hierarchy, light/dark companions, type scale/w
 **Component inventory.** shadcn/ui primitives (Button, Dialog, Sheet, Tabs, Form, Input, Toast, DropdownMenu, Avatar, Progress, Badge) + lucide icons; photo/capture via Uppy, react-webcam, react-photo-album, yet-another-react-lightbox (section 12a); patterns: ingest progress bar, consent sheet, event join (code/QR), claim-account dialog, skeleton/empty states.
 
 **Next in the Design OS flow:** Section Design (per-screen specs + sample data for host dashboard, upload/ingest view, guest selfie flow, results gallery), then Export (a handoff package of themed components for dev).
+
+## 19. Low-Level Design (LLD)
+
+The sections above are the HLD: the *what* and the *how at the box level*. This is the LLD: the *how at the code level*, detailed enough that writing P1-P3 is transcription, not invention. It names every package, interface, struct, sentinel error, flow call-order, HTTP contract, and the per-package test list. Vocabulary matches sections 3e, 4, and 15 exactly (collection, viewer, `viewer_matches`, `r2_key`, reserve/cap/reconcile). Scope: the Go control plane + worker + the Python embedder contract for v1/LOW (Supabase Postgres + R2 + single box, section 3a/10). Auth is behind an interface so Supabase GoTrue (section 12b) drops in without touching the flows. Approve this before dev writes code.
+
+### 19.1 Package layout
+
+One Go module, two binaries off a shared `internal` tree. Interfaces are defined in the package that *consumes* them (Go idiom), not in a central `interfaces.go`.
+
+```
+cmd/api/main.go        wires config -> store -> r2 -> embedder client -> queue -> chi server
+cmd/worker/main.go     same wiring minus the HTTP server; runs the river consumer
+internal/config        Config struct, Load() from env (no secrets in code, section 2 policy)
+internal/domain        pure types + sentinel errors, zero deps (Collection, Image, Face, Viewer, User, ViewerMatch, Embedding, BoundingBox)
+internal/httpapi       chi router, handlers, middleware (RequireSession, RateLimit, Recover); maps domain errors -> HTTP status
+internal/auth          SessionStore impl: owner login (argon2id), anonymous viewer sessions, claim-later migration
+internal/collections   CreateCollection, CreateEvent, Join, share/join-code logic
+internal/uploads       CreateIntent (presign PUT), Reconcile (R2 event / done-ping -> enqueue)
+internal/gallery       ListMyPhotos (ACL query + batch presign GET), GetOriginal (single presign)
+internal/matching      Search (pgvector NN, threshold, dedupe-to-image, borderline flag)
+internal/ingest        worker job: pull object -> thumbnail -> detect+embed -> persist faces -> bump counters
+internal/thumbs        govips thumbnailer (320px longest-edge WebP, EXIF-aware)
+internal/storage       R2 adapter: BlobStore impl over aws-sdk-go-v2 (presign PUT/GET, Head, Get)
+internal/embed         FaceEngine impl: HTTP/gRPC client to the Python InsightFace sidecar
+internal/vector        VectorIndex impl: pgvector (swappable to Qdrant at HIGH tier, section 10)
+internal/quota         QuotaLedger: reserve -> cap -> reconcile over Postgres rows (section 15)
+internal/ratelimit     RateLimiter: fixed-window / token-bucket rows in Postgres
+internal/store         Repository: all SQL via sqlc-generated queries + pgx pool
+internal/queue         Queue iface + river binding (Enqueue, consumer registration)
+db/migrations          goose SQL migrations (one per section-4 table + indexes)
+```
+
+### 19.2 Core types and sentinel errors (`internal/domain`)
+
+Types come from the section-4 nouns. IDs are `uuid.UUID`. Embeddings are fixed-length.
+
+```go
+type Embedding [512]float32 // L2-normalised at embed time; see embedder contract
+
+type BoundingBox struct{ X, Y, W, H int }
+
+type CollectionMode string
+const (
+    ModePrivate CollectionMode = "private"
+    ModeEvent   CollectionMode = "event"
+)
+
+type ImageStatus string
+const (
+    StatusPending  ImageStatus = "pending"  // row written, bytes not yet in R2
+    StatusUploaded ImageStatus = "uploaded" // R2 confirmed, not yet processed
+    StatusVisible  ImageStatus = "visible"  // processed; faces embedded
+    StatusRejected ImageStatus = "rejected" // bad MIME / oversize / NSFW hold
+)
+
+type Collection struct {
+    ID               uuid.UUID
+    OwnerUserID      uuid.UUID
+    ShareToken       string         // unguessable, entry point
+    Mode             CollectionMode
+    JoinCode         string         // event mode only, short + human
+    ContributionsOpen bool
+    Moderation       string         // "open" | "approve_first"
+    MaxEventBytes    int64
+    Title            string
+    CreatedAt        time.Time
+}
+
+type Image struct {
+    ID            uuid.UUID
+    CollectionID  uuid.UUID
+    UploadedBy    uuid.UUID // viewer_id or user_id
+    Status        ImageStatus
+    R2KeyOriginal string
+    R2KeyThumb    string
+    ContentHash   string
+    DeclaredSize  int64
+    RealSize      int64
+    Width, Height int
+    UploadedAt    time.Time
+}
+
+type Face struct {
+    ID           uuid.UUID
+    ImageID      uuid.UUID
+    CollectionID uuid.UUID // denormalised for scoped search (section 4)
+    Box          BoundingBox
+    Embedding    Embedding
+    Quality      float32
+}
+
+type Viewer struct {
+    ID               uuid.UUID
+    AnonSessionToken string
+    CollectionID     uuid.UUID
+    Reference        *Embedding // nil until selfie enrolled
+    ClaimedUserID    *uuid.UUID
+    ConsentAt        *time.Time
+    ConsentVersion   string
+}
+
+type ViewerMatch struct {
+    ViewerID     uuid.UUID
+    CollectionID uuid.UUID
+    ImageID      uuid.UUID
+    Score        float32
+    Confirmed    bool // false until one-tap confirm on borderline (section 5)
+}
+```
+
+Sentinel errors (one per failure mode mapped in 19.5/19.6):
+
+```go
+var (
+    ErrUnauthorized   = errors.New("unauthorized")     // no/expired session
+    ErrForbidden      = errors.New("forbidden")        // valid session, not allowed on this collection
+    ErrNotFound       = errors.New("not found")
+    ErrConsentMissing = errors.New("consent required") // selfie before consent recorded
+    ErrQuotaExceeded  = errors.New("quota exceeded")   // byte/photo budget hit
+    ErrRateLimited    = errors.New("rate limited")     // window cap hit
+    ErrOversize       = errors.New("object too large") // declared > per-file cap
+    ErrUnsupported    = errors.New("unsupported media")// MIME not in allow-list
+    ErrDuplicate      = errors.New("duplicate content")// content-hash already present
+    ErrConflict       = errors.New("conflict")         // optimistic/version clash
+)
+```
+
+### 19.3 Interfaces (defined at point of consumption)
+
+```go
+// internal/storage consumer: uploads, gallery
+type BlobStore interface {
+    PresignPut(ctx context.Context, key, contentType string, maxBytes int64, ttl time.Duration) (url string, headers map[string]string, err error)
+    PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
+    Head(ctx context.Context, key string) (size int64, etag string, err error)
+    Get(ctx context.Context, key string) (io.ReadCloser, error) // worker pull, free egress
+}
+
+// internal/faceengine consumer: ingest
+type FaceEngine interface {
+    DetectAndEmbed(ctx context.Context, img []byte) ([]DetectedFace, error)
+}
+type DetectedFace struct {
+    Box       BoundingBox
+    Embedding domain.Embedding
+    Quality   float32
+}
+
+// internal/vector consumer: matching, ingest
+type VectorIndex interface {
+    Upsert(ctx context.Context, faces []domain.Face) error
+    Search(ctx context.Context, collectionID uuid.UUID, q domain.Embedding, k int, maxCosineDist float32) ([]Candidate, error)
+}
+type Candidate struct {
+    FaceID  uuid.UUID
+    ImageID uuid.UUID
+    Dist    float32 // cosine distance; score = 1 - dist
+}
+
+// internal/auth consumer: httpapi middleware
+type SessionStore interface {
+    FromRequest(r *http.Request) (Principal, error) // ErrUnauthorized if none/expired
+    IssueOwner(ctx context.Context, userID uuid.UUID) (token string, err error)
+    IssueAnon(ctx context.Context, collectionID uuid.UUID) (token string, viewerID uuid.UUID, err error)
+}
+type Principal struct {
+    UserID   *uuid.UUID
+    ViewerID *uuid.UUID
+    Collection uuid.UUID // bound collection for anon viewers
+}
+
+// internal/quota consumer: uploads
+type QuotaLedger interface {
+    Reserve(ctx context.Context, subject uuid.UUID, collectionID uuid.UUID, bytes int64) error // ErrQuotaExceeded
+    Commit(ctx context.Context, reservationID uuid.UUID, realBytes int64) error                 // trues-up on reconcile
+    Expire(ctx context.Context, olderThan time.Duration) (int, error)                           // sweep unused
+}
+
+// internal/ratelimit consumer: httpapi middleware, uploads
+type RateLimiter interface {
+    Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, error)
+}
+
+// internal/queue consumer: uploads (producer), ingest (consumer)
+type Queue interface {
+    Enqueue(ctx context.Context, job IngestJob) error
+}
+type IngestJob struct{ ImageID, CollectionID uuid.UUID; R2Key string }
+```
+
+`Store` (in `internal/store`) is the concrete repository, not an interface at v1 (single Postgres, no second impl); its methods are grouped per entity: `InsertImage`, `MarkUploaded`, `GetImageByKey`, `InsertFaces`, `InsertViewer`, `SetViewerReference`, `InsertMatches`, `ListMatchedImages`, `MigrateViewerToUser`, `BumpIngestCounters`, `GetProgress`. Each is a thin sqlc call.
+
+### 19.4 Flow functions and call order
+
+The call order is the heart of the LLD. Each is traceable top to bottom without reading code.
+
+**F1. CreateUploadIntent** (`uploads`): `POST /uploads/intent` -> handler -> `Service.CreateIntent(ctx, p Principal, req IntentReq) (IntentResp, error)`.
+1. `authz(p, req.CollectionID)`: owner in private mode, or joined participant in event mode; else `ErrForbidden`.
+2. `ratelimit.Allow("mint:"+subject, N, time.Minute)`; else `ErrRateLimited`.
+3. validate `req.ContentType` in allow-list (`ErrUnsupported`) and `req.DeclaredSize <= maxFileBytes` (`ErrOversize`).
+4. `quota.Reserve(ctx, subject, collectionID, req.DeclaredSize)`; else `ErrQuotaExceeded`.
+5. generate key `originals/<collection_id>/<uuid>.<ext>` (server-authored, section 3e step 3).
+6. `store.InsertImage{status: pending, r2_key_original: key, declared_size, content_hash}` **before** any bytes (section 3e step 4).
+7. `storage.PresignPut(key, contentType, maxFileBytes, 5*time.Minute)` -> presigned POST with `content-length-range` (section 15 step 2).
+8. return `{image_id, url, fields}`.
+
+**F2. ReconcileUpload** (`uploads`): R2 event consumer *or* `POST /uploads/:id/done`.
+1. `store.GetImageByKey(key)`; if missing -> orphan, log + drop.
+2. `storage.Head(key)` -> real size + etag.
+3. `quota.Commit(reservationID, realSize)` (trues-up, section 15 step 3).
+4. `store.MarkUploaded(imageID, realSize, etag)` (status pending -> uploaded); idempotent on re-delivery (skip if already uploaded).
+5. `queue.Enqueue(IngestJob{imageID, collectionID, key})`.
+
+**F3. IngestJob** (`ingest`): river consumer, idempotent on `image_id`.
+1. `store.GetImage(imageID)`; if status==visible -> already processed, return nil (at-least-once dedupe).
+2. `storage.Get(key)` -> bytes (free egress).
+3. magic-byte validate; on failure `store.SetStatus(rejected)` + strike counter, return (no retry).
+4. content-hash dedupe: if hash already `visible` in collection -> `store.SetStatus(rejected)`, return `ErrDuplicate` handled as terminal.
+5. `thumbs.Make(bytes)` -> webp; `storage.PutThumb(thumbKey, webp)`; `store.SetThumbKey`.
+6. `embed.DetectAndEmbed(ctx, bytes)` -> `[]DetectedFace`.
+7. `store.InsertFaces(faces carrying collection_id)` and `vector.Upsert(faces)` in one tx.
+8. `store.SetStatus(visible)` + `store.BumpIngestCounters(collectionID, processed+1)`.
+9. retry policy: steps 2/5/6 are retryable (network/sidecar); 3/4 are terminal; river dead-letters after 5 attempts.
+
+**F4. EnrolSelfieAndMatch** (`matching`): `POST /collections/:id/selfie`.
+1. `authz`: valid anon viewer or user bound to this collection.
+2. require `viewer.ConsentAt != nil`; else `ErrConsentMissing` (consent recorded at F0 join, section 3b step 2).
+3. `ratelimit.Allow("selfie:"+viewerID, 3, 24*time.Hour)`; else `ErrRateLimited`.
+4. `embed.DetectAndEmbed(selfieBytes)`; take the highest-quality single face; discard the selfie bytes immediately (section 11 retention).
+5. `store.SetViewerReference(viewerID, emb)` (keep vector, not photo).
+6. `vector.Search(ctx, collectionID, emb, k=500, maxCosineDist=tuned)` **scoped to collection_id** (section 4).
+7. partition candidates: `score >= strict` -> auto-match; `borderline <= score < strict` -> `confirmed=false` pending one-tap (section 5 default posture).
+8. dedupe candidates to distinct `image_id` (one image with two matching faces collapses to one).
+9. `store.InsertMatches(viewer_matches rows)`.
+10. return `{matched: count, needs_confirm: [...]}` (no URLs yet; gallery call mints them).
+
+**F5. ListMyPhotos** (`gallery`): `GET /collections/:id/my-photos?cursor=`.
+1. `authz` viewer/user on this collection.
+2. `store.ListMatchedImages(viewerID, collectionID, cursor, pageSize=60)` -> `[]Image` **(this query is the ACL gate; it only returns images joined through the caller's `viewer_matches` rows; confirmed=true only)**.
+3. for each image: `storage.PresignGet(r2_key_thumb, 5*time.Minute)` (local HMAC, no R2 round-trip, section 3e step 5).
+4. return `{photos: [{image_id, thumb_url}], next_cursor}`. Never the bucket, never raw keys, never a credential.
+
+**F6. GetOriginal** (`gallery`): `GET /images/:id/original`.
+1. `authz` + verify the image is in the caller's match set (re-check `viewer_matches`, do not trust the id).
+2. `storage.PresignGet(r2_key_original, 5*time.Minute)`; return `{url}`. Minted on demand, one object (section 3e step 7).
+
+**F7. ClaimAccount** (`auth`): `POST /collections/:id/claim`.
+1. load anon viewer from session; else `ErrUnauthorized`.
+2. `store.UpsertUser(email, argon2id(password))`; on existing email, attach after password check.
+3. `store.MigrateViewerToUser(viewerID, userID)`: move reference embedding + `viewer_matches` rows onto the user (section 3b step 4), in one tx.
+4. `auth.IssueOwner(userID)` -> set durable session cookie.
+
+**F8. Progress** (`collections`): `GET /collections/:id/progress`.
+1. `authz` owner (or any joined participant for the shared bar).
+2. `store.GetProgress(collectionID)` -> `{total, processed, remaining, percent, eta_seconds}` from the ingest counters (section 10 throttled-processing feature).
+
+### 19.5 R2 adapter (`internal/storage`)
+
+`aws-sdk-go-v2` S3 client with `BaseEndpoint = https://<account>.r2.cloudflarestorage.com`, `region=auto`, path-style off. Credentials from config (Bitwarden-sourced, never in code).
+
+Operation table:
+
+| Method | SDK call | Notes |
+|---|---|---|
+| `PresignPut` | `s3.PresignPostObject` with `content-length-range` condition | cryptographic size cap (section 15 step 2); fixed `Content-Type` condition |
+| `PresignGet` | `presignClient.PresignGetObject`, `WithExpires(ttl)` | local SigV4 HMAC, microseconds, no call to R2 |
+| `Head` | `s3.HeadObject` | real size + etag for reconcile |
+| `Get` | `s3.GetObject` | worker pull, egress free on R2 |
+
+Error mapping (R2/S3 error -> sentinel):
+- `NoSuchKey` / 404 -> `domain.ErrNotFound`
+- 403 `AccessDenied` (clock skew / bad sig) -> wrapped, retryable once then surfaced as 502
+- 400 `EntityTooLarge` on POST -> `domain.ErrOversize` (should be pre-caught at F1 step 3, this is defence in depth)
+- 429 / `SlowDown` -> `domain.ErrRateLimited`, backoff in worker
+- context deadline / dial error -> retryable in `IngestJob`; never terminal
+
+### 19.6 Python InsightFace sidecar contract (`internal/embed`)
+
+v1 route (section 12): thin Python sidecar over local HTTP on `127.0.0.1:9000`, onnxruntime + SCRFD + ArcFace `buffalo_l`. The Go client is the `FaceEngine` impl.
+
+Request `POST /embed` (`multipart/form-data`, field `image` = raw bytes) ->
+```json
+{ "faces": [ { "box": [x,y,w,h], "embedding": [512 floats, L2-normalised], "quality": 0.0-1.0 } ] }
+```
+Rules:
+- empty `faces` is a valid response (no face found), not an error; `IngestJob` writes zero faces and marks visible.
+- the sidecar L2-normalises so `vector.Search` uses cosine distance directly.
+- client timeout 10s, 2 retries with backoff on 5xx/dial (model warmup); 4xx (undecodable image) -> terminal, caller rejects the image.
+
+Error mapping:
+- 200 empty faces -> `nil, []` (no error)
+- 422 undecodable -> `ErrUnsupported`
+- 5xx / timeout -> retryable error
+- consolidation path (`onnxruntime_go`, section 12) implements the same `FaceEngine` interface; swapping it touches only `internal/embed`.
+
+### 19.7 pgvector query (`internal/vector`)
+
+HNSW index, cosine ops, collection-scoped (section 4):
+```sql
+CREATE INDEX faces_embedding_hnsw ON faces USING hnsw (embedding vector_cosine_ops);
+-- Search:
+SELECT id AS face_id, image_id, (embedding <=> $1) AS dist
+FROM faces
+WHERE collection_id = $2 AND (embedding <=> $1) <= $3
+ORDER BY embedding <=> $1
+LIMIT $4;
+```
+`<=>` is cosine distance. `$3 = maxCosineDist` (= `1 - strictThreshold`). The `collection_id` predicate must be an indexed filter so the scan stays on one owner's slice; verify the plan uses it (integration test 19.9). At HIGH tier this package is reimplemented against Qdrant with the same `VectorIndex` signature.
+
+### 19.8 HTTP surface and error-to-status mapping (`internal/httpapi`)
+
+chi router. Middleware order: `Recover` -> `RequestID` -> `RateLimit(global)` -> `RequireSession` (per-route). One central `writeError(w, err)` maps sentinels:
+
+| Sentinel | HTTP |
+|---|---|
+| `ErrUnauthorized` | 401 |
+| `ErrForbidden` | 403 |
+| `ErrNotFound` | 404 |
+| `ErrConsentMissing` | 409 (body names the consent step) |
+| `ErrQuotaExceeded` | 402 (payment/limit) |
+| `ErrRateLimited` | 429 + `Retry-After` |
+| `ErrOversize` / `ErrUnsupported` | 415 / 413 |
+| `ErrDuplicate` | 409 |
+| default | 500, logged with request id |
+
+Routes: `POST /auth/login`, `POST /collections`, `POST /collections/:id/join`, `POST /collections/:id/claim`, `POST /uploads/intent`, `POST /uploads/:id/done`, `POST /collections/:id/selfie`, `GET /collections/:id/my-photos`, `GET /images/:id/original`, `GET /collections/:id/progress`.
+
+### 19.9 Test list, per package
+
+The one invariant covered at every layer (section 14): *a caller is only ever served object keys that appear in their own confirmed `viewer_matches` rows.*
+
+`internal/uploads` (unit, testify):
+- `TestCreateIntent_RejectsWrongMIME` asserts `ErrUnsupported`, no row written, no reservation.
+- `TestCreateIntent_RejectsOversize` asserts `ErrOversize` before presign.
+- `TestCreateIntent_WritesPendingRowBeforePresign` asserts the `images` row exists with the server-authored key prior to URL return.
+- `TestCreateIntent_ReservesBeforeURL` asserts `quota.Reserve` called before `PresignPut`.
+- `TestReconcile_IdempotentOnRedelivery` asserts a second done-event does not re-enqueue.
+
+`internal/gallery` (unit):
+- `TestListMyPhotos_OnlyMatchedKeys` asserts the query returns exactly the caller's confirmed-match image keys, never a superset.
+- `TestGetOriginal_RechecksMatchSet` asserts a non-matched `image_id` yields `ErrForbidden` even with a valid session.
+
+`internal/matching` (unit + integration):
+- `TestSearch_ThresholdBoundary` asserts strict/borderline/below partition.
+- `TestSearch_DedupesToImage` asserts two matching faces in one image collapse to one result.
+- `TestSearch_ScopedToCollection` (integration, testcontainers-go + pgvector) asserts a face in another collection is never returned and the plan uses the `collection_id` filter + HNSW index.
+- `TestSearch_ExcludesStranger` (integration) asserts a stranger selfie returns zero above threshold.
+
+`internal/quota` + `internal/ratelimit` (property, `rapid`):
+- `TestLedger_NeverAdmitsMoreThanCap` for any concurrent arrival pattern.
+- `TestRateLimiter_WindowNeverExceeded` for any arrival pattern.
+- `TestQuota_ReserveCommitExpire` (integration) asserts reconcile trues-up and unused reservations expire.
+
+`internal/ingest` (integration):
+- `TestIngest_IdempotentReprocess` asserts reprocessing the same key does not duplicate faces.
+- `TestIngest_ThumbnailThenFacesThenVisible` asserts call order and that status ends `visible`.
+- `TestIngest_RejectsUndecodable` asserts magic-byte failure -> `rejected`, no retry, strike bump.
+- `TestIngest_CascadeDelete` asserts removing a photo wipes faces + embeddings + match rows.
+
+`internal/storage` (unit, httptest fake R2):
+- `TestPresignPut_BindsSingleKeyAndRange` asserts the signed POST is scoped to one key with a `content-length-range`.
+- `TestPresignGet_HasExpiryAndNoCreds` asserts TTL baked in, no credential leaks to the URL.
+- `TestR2Errors_MapToSentinels` table-driven over the 19.5 mapping.
+
+`internal/embed` (unit, httptest fake sidecar):
+- `TestEmbed_EmptyFacesIsNotError`.
+- `TestEmbed_Retries5xxTerminatesOn4xx`.
+- `TestEmbed_ReturnsNormalisedVectors` asserts 512-d, L2-normalised.
+
+Formal (FizzBee, section 14): ingest liveness (every accepted upload eventually `visible` or dead-lettered), ACL safety (no non-matched key ever served), retention safety (deleted biometric data never resurfaces). Proven invariants become the `rapid` oracles above.
+
+E2E (Playwright): join -> consent -> selfie -> only-my-photos; pasted non-matched object URL fails; thumbs before full-res.
+
+### 19.10 Open questions (LLD-level, with proposed defaults)
+
+1. **Auth owner v1: our argon2id sessions or Supabase GoTrue?** The flows are written behind `SessionStore` so either fits. *Default: Supabase GoTrue for v1 (section 12b buys the anon-to-permanent conversion for free), our argon2id impl only if we go on-pod.*
+2. **Reconcile trigger: R2 event notification + Cloudflare Queue, or the client done-ping?** *Default: client done-ping for Stage 0 (one box, no Queue dependency), switch to R2 events at Stage 1 (section 10). Both land in F2, so the switch is one adapter.*
+3. **Borderline confirmation storage: a separate `pending_matches` table or `confirmed=false` rows in `viewer_matches`?** *Default: `confirmed=false` rows; `ListMyPhotos` filters `confirmed=true`, the confirm endpoint flips the flag. One table, no migration churn.*
+4. **Thumbnail cgo: govips (libvips, fast, cgo) or pure-Go `imaging`?** *Default: govips given 625k-12.5M image backlog (section 10); pure-Go fallback only if the build box cannot carry libvips.*
+5. **k and threshold constants in F4:** k=500, strict/borderline cutoffs. *Default: placeholders until P0 (section 7) measures the precision/recall curve on real photos; P0 writes the two constants into config, not code.*
 
 ## 17. Next step
 
