@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Face-Match Photo Gallery — Architecture</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131a22; --panel2:#0f151c; --line:#243040;
+    --text:#e6edf3; --muted:#93a1b0; --faint:#7e8b99;
+    --blue:#5aa2ff; --green:#45c777; --orange:#f0883e; --purple:#b17dff;
+    --cf:#f38020; --yellow:#e8c34a; --red:#f06c6c;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.55;font-size:15px}
+  .wrap{max-width:1040px;margin:0 auto;padding:40px 22px 90px}
+  header.top{margin-bottom:10px}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--blue);margin:0 0 8px}
+  h1{font-size:30px;line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
+  .sub{color:var(--muted);max-width:720px;margin:0 0 18px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+  .pill{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .pill b{color:var(--text);font-weight:600}
+  h2{font-size:20px;margin:46px 0 4px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+  h2 .n{font-family:var(--mono);font-size:13px;color:var(--faint);border:1px solid var(--line);border-radius:7px;padding:1px 8px;font-variant-numeric:tabular-nums}
+  .lede{color:var(--muted);margin:6px 0 20px;max-width:60ch}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
+  .fig{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:22px 18px;margin:16px 0;overflow-x:auto}
+  .fig svg{display:block;margin:0 auto;max-width:100%;height:auto}
+  .cap{font-family:var(--mono);font-size:12px;color:var(--faint);text-align:center;margin-top:12px}
+  .htable{margin:14px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .htr{display:grid;grid-template-columns:1.1fr 1.6fr 1fr .9fr 2.6fr;gap:12px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:12.5px;align-items:start}
+  .htr:last-child{border-bottom:none}
+  .htr.m{grid-template-columns:1.4fr .7fr .7fr .7fr .7fr .7fr 1.7fr;text-align:left}
+  .htr.m span:nth-child(n+2):nth-child(-n+6){text-align:center;font-size:14px}
+  .hth{background:color-mix(in srgb,var(--text) 5%,transparent);font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .hs{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:26px 0 8px;font-weight:600}
+  .row{max-width:72ch;margin:9px 0;padding-left:12px;border-left:2px solid var(--line);font-size:13.5px;line-height:1.5}
+  .row .mono.muted{display:block;margin-top:2px;font-size:11.5px}
+  @media(max-width:720px){.htable{overflow-x:auto}.htr{min-width:640px}}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:720px){.g2,.g3{grid-template-columns:1fr}}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .stat .big{font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .stat .lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);margin-bottom:6px}
+  .stat .note{color:var(--muted);font-size:13px;margin-top:6px}
+  .b-blue{color:var(--blue)}.b-green{color:var(--green)}.b-orange{color:var(--orange)}.b-purple{color:var(--purple)}.b-yellow{color:var(--yellow)}
+  ul.clean{margin:10px 0;padding-left:0;list-style:none}
+  ul.clean li{position:relative;padding-left:22px;margin:9px 0;color:var(--text)}
+  ul.clean li::before{content:"";position:absolute;left:4px;top:9px;width:6px;height:6px;border-radius:2px;background:var(--blue)}
+  ul.clean li b{font-weight:600}
+  .muted{color:var(--muted)}
+  .mono{font-family:var(--mono)}
+  code{font-family:var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12.5px;color:var(--yellow)}
+  table.cost{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}
+  table.cost td{padding:10px 8px;border-bottom:1px solid var(--line)}
+  table.cost tr:last-child td{border-bottom:none}
+  table.cost td.r{text-align:right;font-family:var(--mono);color:var(--green);white-space:nowrap}
+  table.cost tr.total td{border-top:2px solid var(--line);font-weight:700;padding-top:13px}
+  table.cost tr.total td.r{color:var(--green);font-size:16px}
+  .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1px solid;vertical-align:middle}
+  .tag.decided{color:var(--green);border-color:color-mix(in srgb,var(--green) 45%,transparent);background:var(--panel2)}
+  .tag.open{color:var(--yellow);border-color:color-mix(in srgb,var(--yellow) 45%,transparent);background:var(--panel2)}
+  .tag.future{color:var(--purple);border-color:color-mix(in srgb,var(--purple) 45%,transparent);background:var(--panel2)}
+  .flow-row{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+  .step{flex:1;min-width:180px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .step .num{font-family:var(--mono);font-size:12px;color:var(--bg);background:var(--blue);width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:9px;font-variant-numeric:tabular-nums}
+  .step.dp .num{background:var(--orange)}
+  .step h4{margin:0 0 5px;font-size:14px}
+  .step p{margin:0;font-size:13px;color:var(--muted)}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin-top:4px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .divider{height:1px;background:var(--line);margin:40px 0}
+  footer{margin-top:60px;padding-top:22px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;font-family:var(--mono)}
+  a{color:var(--blue)}
+  nav.toc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:8px 0 10px}
+  nav.toc .tl{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:10px}
+  nav.toc ol{margin:0;padding-left:20px;columns:2;column-gap:34px}
+  @media(max-width:620px){nav.toc ol{columns:1}}
+  nav.toc li{margin:4px 0;font-size:13.5px;break-inside:avoid}
+  nav.toc a{text-decoration:none;color:var(--text)}
+  nav.toc a:hover{color:var(--blue)}
+  nav.toc .sub{color:var(--muted);font-size:12.5px}
+  .tabbar{display:flex;gap:6px;margin:18px 0 10px;border-bottom:1px solid var(--line)}
+  .tab{appearance:none;background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:15px;font-weight:600;padding:10px 18px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .tabpanel{display:none}
+  .tabpanel.active{display:block}
+  a:hover{color:var(--text)}
+  a:focus-visible,button:focus-visible,.tab:focus-visible,nav.toc a:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:5px}
+  .tab{transition:color .15s ease,border-color .15s ease}
+  .tab:active,button:active{transform:translateY(1px)}
+  .n,.stat .big,.pill,.cap,.lbl,code,table.cost td.r,.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+  .linkcard{display:block;text-decoration:none;border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0;background:linear-gradient(180deg,var(--panel),var(--panel2));transition:border-color .15s ease}
+  .linkcard:hover{border-color:var(--blue)}
+  a[aria-disabled="true"],.tab:disabled,.tab[disabled],button:disabled,button[disabled],.linkcard[aria-disabled="true"],nav.toc a[aria-disabled="true"]{opacity:.45;cursor:not-allowed;pointer-events:none}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}.tab:active,button:active{transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <p class="kicker">Architecture Plan · BetterSaaS Labs</p>
+    <h1>Face-Match Photo Gallery</h1>
+    <p class="sub">Upload a large photo library, detect every face once, and let each user log in, enrol a selfie, and instantly see only the photos they appear in. Thumbnails first, full-resolution on demand, access-controlled at the byte level.</p>
+    <div class="meta">
+      <span class="pill">Owner <b>Gyanesh</b></span>
+      <span class="pill">Drafted by <b>main (foreman)</b></span>
+      <span class="pill">Status <b>Draft for review</b></span>
+      <span class="pill">Updated <b>2026-12-02</b></span>
+    </div>
+  </header>
+
+  <div class="tabbar" role="tablist">
+    <button class="tab active" data-tab="tab-prd">PRD</button>
+    <button class="tab" data-tab="tab-hld">HLD</button>
+    <button class="tab" data-tab="tab-lld">LLD</button>
+    <button class="tab" data-tab="tab-harness">Harness</button>
+    <button class="tab" data-tab="tab-frontend">Frontend</button>
+    <button class="tab" data-tab="tab-security">Security</button>
+  </div>
+
+  <div class="tabpanel active" id="tab-prd">
+    <div class="card" style="border-color:color-mix(in srgb,var(--blue) 30%,transparent);background:color-mix(in srgb,var(--blue) 5%,transparent);font-size:13.5px">
+      <b class="b-blue">Product Requirements Document.</b> The <i>what</i> and <i>why</i>. Follows the Design OS (buildermethods/design-os) Product Planning stage, vision, roadmap, and data shape. The <b>HLD</b> tab is the <i>how</i> (architecture); the <b>Frontend</b> tab is the Design System stage.
+    </div>
+
+    <h2 style="margin-top:26px">1 · Vision</h2>
+    <p class="lede"><b>Everyone who was there, one selfie away.</b> Upload or crowd-source a photo library from any event, and every attendee instantly gets just their own photos by taking a single selfie, privately, with no manual tagging and no scrolling through thousands of strangers' pictures.</p>
+
+    <h2 style="margin-top:26px">2 · Problem &amp; opportunity</h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 5px">The problem</h4><p class="muted" style="margin:0;font-size:14px">After weddings, parties, conferences and shoots, photos sit in giant shared drives nobody sorts. Guests never find the shots they're in; photographers manually cull and deliver; organizers field "can you send me the ones with me?" for weeks. Face tagging by hand does not scale past a few hundred photos.</p></div>
+      <div class="card"><h4 style="margin:0 0 5px">The opportunity</h4><p class="muted" style="margin:0;font-size:14px">Face-matching turns a 20-50 GB dump into a self-service "find yourself" gallery. Hosts save hours and look professional; guests get their photos in seconds; every guest is a viral touchpoint who may host their own event next. Proven shape (Waldo, PhotoDay) but under-served for casual hosts and party mode.</p></div>
+    </div>
+
+    <h2 style="margin-top:26px">3 · Target users</h2>
+    <p class="lede" style="max-width:62ch">ICP is a <b>hypothesis</b>, not a decision (see §13). These are candidate segments ordered by current bet &#8212; the casual host is the lead, but the organizer and photographer segments are live alternatives, not ruled out.</p>
+    <div class="grid g2">
+      <div class="stat" style="border-color:color-mix(in srgb,var(--green) 40%,transparent)"><div class="lbl b-green">Host · casual <span class="tag open" style="font-size:9px">lead bet</span></div><div class="note" style="margin-top:2px">Wedding / party / reunion host, not selling photos. Wants one QR link, guests self-serve their photos, and the set kept safe for years. Pays a flat host price.</div></div>
+      <div class="stat"><div class="lbl b-blue">Host · organizer / party</div><div class="note" style="margin-top:2px">Conference, club, or party host. Wants a share link/QR and <b>crowd-sourced</b> uploads from attendees. Pays per-event or Starter.</div></div>
+      <div class="stat"><div class="lbl b-orange">Host · photographer <span class="muted" style="font-size:10px">(alt ICP)</span></div><div class="note" style="margin-top:2px">Wedding/event pro or semi-pro. Uploads 25-50 GB per event, wants fast delivery, branding, downloads. Pays monthly or per-event.</div></div>
+      <div class="stat"><div class="lbl b-purple">Guest · attendee</div><div class="note" style="margin-top:2px">Opens a link on their phone, uploads a selfie, gets their photos. Free. May claim an account and become a host &#8212; the top of the loop.</div></div>
+    </div>
+
+    <h2 style="margin-top:26px">4 · Jobs to be done</h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 5px">Host</h4><ul class="clean" style="font-size:13.5px">
+        <li>"When my event ends, help me <b>deliver everyone's photos</b> without culling by hand."</li>
+        <li>"Let attendees <b>self-serve</b> so I stop fielding photo requests for weeks."</li>
+        <li>"Let guests <b>contribute</b> their own shots into one pool (party mode)."</li>
+        <li>"Keep the photos <b>safe and available</b> for years; look professional doing it."</li>
+      </ul></div>
+      <div class="card"><h4 style="margin:0 0 5px">Guest</h4><ul class="clean" style="font-size:13.5px">
+        <li>"Show me <b>only the photos I'm in</b>, not thousands of strangers'."</li>
+        <li>"Let me find them <b>in seconds on my phone</b>, no app install."</li>
+        <li>"Keep my face data <b>private</b>, and let me delete it."</li>
+        <li>"Let me <b>save my photos</b> and come back later."</li>
+      </ul></div>
+    </div>
+
+    <h2 style="margin-top:26px">5 · Goals &amp; non-goals</h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 5px">Goals (v1)</h4><ul class="clean" style="font-size:13.5px">
+        <li>Self-serve face-matched galleries from a large upload.</li>
+        <li>Share link + per-face privacy; anonymous-first, claim later.</li>
+        <li>Party/event mode with crowd uploads + moderation.</li>
+        <li>Generous, cheap long-term storage with topups.</li>
+        <li>Conservative accuracy (never show a stranger's photo).</li>
+      </ul></div>
+      <div class="card"><h4 style="margin:0 0 5px">Non-goals (v1)</h4><ul class="clean" style="font-size:13.5px">
+        <li>Photo editing / retouching.</li>
+        <li>Print-sale commerce &amp; marketplace (later).</li>
+        <li>Video face-matching (photos only).</li>
+        <li>Native mobile apps (responsive web first).</li>
+        <li>Public/SEO galleries (strictly private-by-match).</li>
+      </ul></div>
+    </div>
+
+    <h2 style="margin-top:26px">6 · Functional requirements</h2>
+    <div class="grid g3">
+      <div class="stat"><div class="lbl">Ingest</div><div class="note" style="margin-top:2px">Resumable direct-to-R2 upload (25-50 GB), per-object size cap, throttled processing with a live progress bar.</div></div>
+      <div class="stat"><div class="lbl">Face pipeline</div><div class="note" style="margin-top:2px">Detect + embed every face; collection-scoped nearest-neighbour match; dedupe to an image set.</div></div>
+      <div class="stat"><div class="lbl">Sharing</div><div class="note" style="margin-top:2px">Per-collection share link + result link (capability URLs); event join code + QR for party mode.</div></div>
+      <div class="stat"><div class="lbl">Auth / claim</div><div class="note" style="margin-top:2px">Anonymous selfie session, then optional email/password claim; same face aggregates across collections.</div></div>
+      <div class="stat"><div class="lbl">Gallery</div><div class="note" style="margin-top:2px">Thumbnail-first grid (batched signed URLs), full-res lightbox on click, byte-level ACL.</div></div>
+      <div class="stat"><div class="lbl">Host tools</div><div class="note" style="margin-top:2px">Create/manage collections &amp; events, moderation (remove photo/participant, approve-first), billing.</div></div>
+    </div>
+
+    <h2 style="margin-top:26px">7 · Non-functional requirements</h2>
+    <div class="grid g3">
+      <div class="stat"><div class="lbl">Privacy (biometric)</div><div class="note" style="margin-top:2px">Consent at enrol, raw selfie discarded after embedding, delete-my-data, retention policy. GDPR/BIPA-aware.</div></div>
+      <div class="stat"><div class="lbl">Accuracy</div><div class="note" style="margin-top:2px">Bias conservative: a missed photo over a stranger's photo; one-tap confirm on borderline.</div></div>
+      <div class="stat"><div class="lbl">Performance</div><div class="note" style="margin-top:2px">Time-to-first-photo in seconds after selfie; grid loads thumbs first; progress visible during ingest.</div></div>
+      <div class="stat"><div class="lbl">Scale (v1)</div><div class="note" style="margin-top:2px">100 hosts / ~2.5 TB; architected so 1000 hosts / 50 TB is added hardware, not a rewrite.</div></div>
+      <div class="stat"><div class="lbl">Security</div><div class="note" style="margin-top:2px">Capability URLs, short TTLs, server-authored keys, velocity/quota limits, no bucket or creds to client.</div></div>
+      <div class="stat"><div class="lbl">Accessibility</div><div class="note" style="margin-top:2px">Responsive mobile-first, no app install, keyboard + screen-reader support, reduced-motion honoured.</div></div>
+    </div>
+
+    <h2 style="margin-top:26px">8 · Success metrics</h2>
+    <div class="grid g3">
+      <div class="stat"><div class="lbl">Guest activation</div><div class="big b-green" style="font-size:20px">% find photos</div><div class="note">Guests who open a link and successfully get their matched photos. North-star of the loop.</div></div>
+      <div class="stat"><div class="lbl">Host conversion</div><div class="big b-blue" style="font-size:20px">free → paid</div><div class="note">Target 30-50% of active hosts on a paid plan (drives MRR, see HLD §5b).</div></div>
+      <div class="stat"><div class="lbl">Match quality</div><div class="big b-purple" style="font-size:20px">precision ≥ recall</div><div class="note">Near-zero false positives; P0 spike sets the threshold on real data.</div></div>
+      <div class="stat"><div class="lbl">Loop / k-factor</div><div class="big b-orange" style="font-size:20px">guest → host</div><div class="note">Guest&#8594;host conversion, share rate, invites per event. The engine behind §14; instrument from P3.</div></div>
+    </div>
+
+    <h2 style="margin-top:26px">9 · Scope</h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 5px">In — v1 (P0-P3)</h4><p class="muted" style="margin:0;font-size:13.5px">Accuracy spike; storage + resumable ingest + thumbnails; face pipeline; auth + selfie match + gallery; share link + claim; party mode basics; billing + generous retention.</p></div>
+      <div class="card"><h4 style="margin:0 0 5px">Later — P4+</h4><p class="muted" style="margin:0;font-size:13.5px">Incremental auto-match of new uploads; print/download commerce; advanced moderation; HIGH-tier scale-out; white-label/API depth; possible video.</p></div>
+    </div>
+
+    <h3 style="margin:22px 0 6px">Future scope — optional paid prints <span class="tag future">Post-v1 · BET-10</span></h3>
+    <p class="lede" style="max-width:62ch">Once the core free flow is live, offer physical prints as a separately chargeable add-on. Print-on-demand vendors (Prodigi, Printful, Gelato) handle print + ship end to end, so we pipe the selected image to an order and track status by webhook. It sits entirely outside the free flow — the right shape for a phase-2 monetization lever.</p>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 5px">Two SKUs</h4><ul class="clean" style="font-size:13.5px"><li><b>Per-guest print</b> — the specific photo memory a guest selected.</li><li><b>Host album</b> — a bound album covering the whole collection.</li></ul></div>
+      <div class="card"><h4 style="margin:0 0 5px">Pre-work before it's buildable</h4><ul class="clean" style="font-size:13.5px"><li><b>Shipping address capture</b> at checkout — new PII, so consent + storage on top of the biometric posture (§7).</li><li><b>Print-vendor integration</b> — order API + webhook status (submitted/printed/shipped/delivered).</li><li><b>Margin math per SKU</b> so the charge clears print + shipping with margin, per vendor and region.</li><li><b>Payment hook</b> — reuse the billing rail as a one-off line item, not a subscription.</li></ul></div>
+    </div>
+
+    <h2 style="margin-top:26px">10 · Data shape (product view)</h2>
+    <p class="lede" style="max-width:58ch">High-level entities (full schema in HLD §4): <b>Collection</b> (an event/library, private or event-mode, with a share token) holds <b>Images</b> (each with faces). A <b>Viewer</b> uploads a selfie (reference embedding), producing <b>Matches</b> (viewer ↔ images) that are the per-person ACL. A Viewer can claim a <b>User</b> account; Hosts are Users who own Collections.</p>
+
+    <h2 style="margin-top:26px">11 · Roadmap</h2>
+    <div class="fig">
+      <svg viewBox="0 0 880 110" role="img" aria-label="Product roadmap">
+        <line x1="40" y1="42" x2="840" y2="42" stroke="#243040" stroke-width="2"/>
+        <circle cx="80" cy="42" r="8" fill="#e8c34a"/><text x="80" y="72" text-anchor="middle" fill="#e8c34a" font-size="12" font-weight="700">P0</text><text x="80" y="90" text-anchor="middle" fill="#93a1b0" font-size="10">Validate accuracy</text>
+        <circle cx="232" cy="42" r="8" fill="#5aa2ff"/><text x="232" y="72" text-anchor="middle" fill="#5aa2ff" font-size="12" font-weight="700">P1</text><text x="232" y="90" text-anchor="middle" fill="#93a1b0" font-size="10">Ingest + storage</text>
+        <circle cx="384" cy="42" r="8" fill="#5aa2ff"/><text x="384" y="72" text-anchor="middle" fill="#5aa2ff" font-size="12" font-weight="700">P2</text><text x="384" y="90" text-anchor="middle" fill="#93a1b0" font-size="10">Face pipeline</text>
+        <circle cx="536" cy="42" r="8" fill="#5aa2ff"/><text x="536" y="72" text-anchor="middle" fill="#5aa2ff" font-size="12" font-weight="700">P3</text><text x="536" y="90" text-anchor="middle" fill="#93a1b0" font-size="10">Match + gallery + share</text>
+        <circle cx="712" cy="42" r="8" fill="#45c777"/><text x="712" y="72" text-anchor="middle" fill="#45c777" font-size="12" font-weight="700">P4+</text><text x="712" y="90" text-anchor="middle" fill="#93a1b0" font-size="10">Party, billing, scale</text>
+      </svg>
+    </div>
+
+    <h2 style="margin-top:26px">12 · Risks &amp; open questions</h2>
+    <div class="grid g3">
+      <div class="stat"><div class="lbl">Risk</div><div class="note" style="margin-top:2px"><b>Impersonation:</b> uploading someone else's face to harvest their photos. Mitigate with camera capture + liveness; inherent, accept + moderate.</div></div>
+      <div class="stat"><div class="lbl">Risk</div><div class="note" style="margin-top:2px"><b>Biometric regulation</b> (GDPR/BIPA): consent + retention + delete are launch-blocking, posture set in HLD §06.</div></div>
+      <div class="stat"><div class="lbl">Open</div><div class="note" style="margin-top:2px"><b>Real photo sample</b> for P0 accuracy; market/pricing validation vs comparables; <b>ICP is a hypothesis</b> (casual host lead bet) &#8212; validate demand before committing (§13).</div></div>
+    </div>
+
+    <!-- COMPETITIVE LANDSCAPE & POSITIONING -->
+    <h2 style="margin-top:46px">13 &#183; Competitive landscape &amp; positioning</h2>
+    <p class="lede" style="max-width:62ch">Face-match event galleries are a proven shape with three camps: pro delivery platforms for photographers who sell prints (PhotoDay, Pic-Time, Pixieset), event face-delivery services (Waldo, FotoOwl), and casual guest-photo apps (Joy, POV), with Google Photos as the free default. Researched Dec 2026 from public sources; prices are indicative, confirm live. The maps below are directional positions, not benchmarked scores.</p>
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--yellow) 35%,transparent);background:color-mix(in srgb,var(--yellow) 5%,transparent);font-size:13.5px">
+      <b class="b-yellow">ICP is still a hypothesis, not a decision.</b> The casual host is our leading bet, but it is unproven, and the photographer / semi-pro and event-organizer segments are real markets the incumbents already monetize well. We treat the ICP as competing hypotheses to validate. The maps below are built so we can see which segment has defensible whitespace instead of assuming the answer.
+    </div>
+
+    <h3 class="hs">Candidate ICPs (each already has an incumbent)</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 4px">The question is not "is the segment real" but "can we deliver more value than the incumbent who owns it today."</p>
+    <div class="htable" role="table" aria-label="Candidate ICPs">
+      <div class="htr hth"><span>Candidate ICP</span><span>Who they are</span><span>What they want</span><span>Owned today by</span><span>Our angle (hypothesis)</span></div>
+      <div class="htr"><span><b>Casual host <span class="tag open" style="font-size:9px">lead bet</span></b></span><span>Wedding / party / reunion host, not selling photos</span><span>One link, guests self-serve, photos safe for years</span><span>Google Photos / casual apps</span><span>Anonymous-first match + privacy + flat host price</span></div>
+      <div class="htr"><span><b>Semi-pro photographer</b></span><span>Side-hustle or boutique event shooter</span><span>Fast delivery, light branding, a few prints</span><span>Pic-Time / Pixieset / Waldo</span><span>Cheaper, simpler face delivery (no full pro suite)</span></div>
+      <div class="htr"><span><b>Volume photographer</b></span><span>School / sports / dance studios</span><span>Clustering at scale + print-sales engine</span><span>PhotoDay (FaceFind)</span><span>Weak fit — commerce is their core, our non-goal</span></div>
+      <div class="htr"><span><b>Event organizer / venue</b></span><span>Conference, festival, club, brand event</span><span>Push each attendee their photos; QR join</span><span>Waldo / FotoOwl</span><span>Crowd-sourced party mode + no-app guest flow</span></div>
+      <div class="htr"><span><b>Community / club / team</b></span><span>Sports club, parent group, alumni</span><span>Shared pool everyone contributes to</span><span>Casual apps / shared albums</span><span>Face match over a messy multi-uploader pool</span></div>
+    </div>
+
+    <h3 class="hs">Customer value: us vs the incumbent, per ICP</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 4px">Value = how well the jobs-to-be-done are served net of cost and friction. Ratings directional (High / Med / Low). Our relative advantage is largest exactly where the incumbent is weakest, and shrinks toward the professional / commerce end.</p>
+    <div class="htable" role="table" aria-label="Customer value per ICP">
+      <div class="htr hth" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span>Candidate ICP</span><span>Best incumbent</span><span>Their value</span><span>Our value</span><span>Where we add value</span><span>Verdict</span></div>
+      <div class="htr" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span><b>Casual host</b></span><span>Google Photos / casual apps</span><span><b class="b-yellow">Med</b></span><span><b class="b-green">High</b></span><span>Real cross-guest match + anonymous-first + privacy + storage</span><span><b class="b-green">Strongest whitespace</b></span></div>
+      <div class="htr" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span><b>Community / club / team</b></span><span>Casual apps / shared albums</span><span><b class="b-yellow">Low-Med</b></span><span><b class="b-green">High</b></span><span>Face match over a crowd-sourced multi-uploader pool</span><span><b class="b-green">Strong, adjacent</b></span></div>
+      <div class="htr" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span><b>Event organizer / venue</b></span><span>Waldo / FotoOwl</span><span><b class="b-green">High</b></span><span><b class="b-green">Med-High</b></span><span>No-app guest flow + privacy + flat price</span><span><b class="b-yellow">Contested, winnable</b></span></div>
+      <div class="htr" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span><b>Semi-pro photographer</b></span><span>Pic-Time / Pixieset</span><span><b class="b-green">High</b></span><span><b class="b-yellow">Med</b></span><span>Cheaper & simpler, but we lack galleries/commerce</span><span><b class="b-orange">Hard — incumbents strong</b></span></div>
+      <div class="htr" style="grid-template-columns:1.25fr 1.15fr .7fr .7fr 1.9fr 1fr"><span><b>Volume photographer</b></span><span>PhotoDay</span><span><b class="b-green">High</b></span><span><b class="b-orange">Low</b></span><span>Little — their value IS print sales, our non-goal</span><span><b style="color:var(--red)">Avoid for v1</b></span></div>
+    </div>
+
+    <h3 class="hs">Positioning maps</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 4px">Four 2D maps on the metrics that matter, plus a cost lens. In each, the blue dot is us; grey dots are incumbents; the green dashed box is the whitespace we target. Find "Us (v1)" in each.</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 560 380" role="img" aria-label="Map 1 · Cost to customer vs feature breadth"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Map 1 · Cost to customer vs feature breadth</text><rect x="308" y="178" width="212" height="134" fill="#45c777" opacity="0.07"/><rect x="308" y="178" width="212" height="134" fill="none" stroke="#45c777" stroke-opacity="0.35" stroke-dasharray="3 4" stroke-width="1"/><line x1="308" y1="44" x2="308" y2="312" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="178" x2="520" y2="178" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="44" x2="96" y2="312" stroke="#243040" stroke-width="2"/><line x1="96" y1="312" x2="520" y2="312" stroke="#243040" stroke-width="2"/><text x="514" y="58" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Premium full suite</text><text x="102" y="58" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Costly for what it does</text><text x="102" y="304" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Cheap &amp; basic</text><text x="514" y="304" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Focused value for money</text><text x="308" y="340" text-anchor="middle" fill="#93a1b0" font-size="11.5">Narrow feature set &#8594; Broad feature suite</text><text x="26" y="178" text-anchor="middle" fill="#93a1b0" font-size="11.5" transform="rotate(-90 26 178)">Low cost &#8594; High cost</text><circle cx="316.48" cy="236.95999999999998" r="13" fill="none" stroke="#5aa2ff" stroke-opacity="0.35" stroke-width="1.5"/><circle cx="316.48" cy="236.95999999999998" r="8" fill="#5aa2ff"/><text x="326.98" y="255.45999999999998" text-anchor="start" fill="#5aa2ff" font-size="12" font-weight="700">Us (v1)</text><circle cx="358.88" cy="145.84" r="5" fill="#93a1b0"/><text x="346.88" y="149.84" text-anchor="end" fill="#93a1b0" font-size="10.5">Waldo</text><circle cx="426.72" cy="151.20000000000002" r="5" fill="#93a1b0"/><text x="438.72" y="155.20000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">PhotoDay</text><circle cx="443.68" cy="97.6" r="5" fill="#93a1b0"/><text x="443.68" y="85.6" text-anchor="middle" fill="#93a1b0" font-size="10.5">Pro galleries</text><circle cx="375.84000000000003" cy="204.8" r="5" fill="#93a1b0"/><text x="387.84000000000003" y="208.8" text-anchor="start" fill="#93a1b0" font-size="10.5">FotoOwl</text><circle cx="206.24" cy="247.68" r="5" fill="#93a1b0"/><text x="206.24" y="235.68" text-anchor="middle" fill="#93a1b0" font-size="10.5">Casual apps</text><circle cx="223.2" cy="293.24" r="5" fill="#93a1b0"/><text x="223.2" y="281.24" text-anchor="middle" fill="#93a1b0" font-size="10.5">Google Photos</text></svg>
+      <div class="legend"><span><i class="dot" style="background:#5aa2ff"></i> Us (v1)</span><span><i class="dot" style="background:#93a1b0"></i> Incumbents</span><span><i class="dot" style="background:#45c777;opacity:.5"></i> Whitespace we target</span></div>
+      <p class="cap">Map 1 — Pro tools sit top-right (broad but pricey for a casual buyer); free defaults sit bottom-left (cheap but thin). The bottom-right “focused value” corner — real face match at a low flat price — is open. That is our target.</p>
+    </div>
+
+    <div class="fig">
+      <svg viewBox="0 0 560 380" role="img" aria-label="Map 2 · Built-for vs face-match capability"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Map 2 · Built-for vs face-match capability</text><rect x="308" y="44" width="212" height="134" fill="#45c777" opacity="0.07"/><rect x="308" y="44" width="212" height="134" fill="none" stroke="#45c777" stroke-opacity="0.35" stroke-dasharray="3 4" stroke-width="1"/><line x1="308" y1="44" x2="308" y2="312" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="178" x2="520" y2="178" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="44" x2="96" y2="312" stroke="#243040" stroke-width="2"/><line x1="96" y1="312" x2="520" y2="312" stroke="#243040" stroke-width="2"/><text x="514" y="58" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Strong match · casual</text><text x="102" y="58" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Strong match · pro</text><text x="102" y="304" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Weak match · pro</text><text x="514" y="304" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Weak match · casual</text><text x="308" y="340" text-anchor="middle" fill="#93a1b0" font-size="11.5">Built for pros &#8594; Built for casual hosts</text><text x="26" y="178" text-anchor="middle" fill="#93a1b0" font-size="11.5" transform="rotate(-90 26 178)">Weak face match &#8594; Strong face match</text><circle cx="435.20000000000005" cy="92.24000000000001" r="13" fill="none" stroke="#5aa2ff" stroke-opacity="0.35" stroke-width="1.5"/><circle cx="435.20000000000005" cy="92.24000000000001" r="8" fill="#5aa2ff"/><text x="435.20000000000005" y="77.24000000000001" text-anchor="middle" fill="#5aa2ff" font-size="12" font-weight="700">Us (v1)</text><circle cx="308" cy="84.20000000000002" r="5" fill="#93a1b0"/><text x="308" y="72.20000000000002" text-anchor="middle" fill="#93a1b0" font-size="10.5">FotoOwl</text><circle cx="244.39999999999998" cy="97.6" r="5" fill="#93a1b0"/><text x="232.39999999999998" y="101.6" text-anchor="end" fill="#93a1b0" font-size="10.5">Waldo</text><circle cx="180.8" cy="116.36000000000001" r="5" fill="#93a1b0"/><text x="168.8" y="120.36000000000001" text-anchor="end" fill="#93a1b0" font-size="10.5">PhotoDay</text><circle cx="206.24" cy="164.6" r="5" fill="#93a1b0"/><text x="206.24" y="186.6" text-anchor="middle" fill="#93a1b0" font-size="10.5">Pro galleries</text><circle cx="456.4" cy="258.4" r="5" fill="#93a1b0"/><text x="444.4" y="262.4" text-anchor="end" fill="#93a1b0" font-size="10.5">Casual apps</text><circle cx="392.79999999999995" cy="191.39999999999998" r="5" fill="#93a1b0"/><text x="404.79999999999995" y="195.39999999999998" text-anchor="start" fill="#93a1b0" font-size="10.5">Google Photos</text></svg>
+      <div class="legend"><span><i class="dot" style="background:#5aa2ff"></i> Us (v1)</span><span><i class="dot" style="background:#93a1b0"></i> Incumbents</span><span><i class="dot" style="background:#45c777;opacity:.5"></i> Whitespace we target</span></div>
+      <p class="cap">Map 2 — Strong face match clusters on the pro / left side. The top-right (strong match built for casual hosts) is empty except us. The single clearest whitespace.</p>
+    </div>
+
+    <div class="fig">
+      <svg viewBox="0 0 560 380" role="img" aria-label="Map 3 · Guest friction vs privacy posture"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Map 3 · Guest friction vs privacy posture</text><rect x="308" y="44" width="212" height="134" fill="#45c777" opacity="0.07"/><rect x="308" y="44" width="212" height="134" fill="none" stroke="#45c777" stroke-opacity="0.35" stroke-dasharray="3 4" stroke-width="1"/><line x1="308" y1="44" x2="308" y2="312" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="178" x2="520" y2="178" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="44" x2="96" y2="312" stroke="#243040" stroke-width="2"/><line x1="96" y1="312" x2="520" y2="312" stroke="#243040" stroke-width="2"/><text x="514" y="58" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Frictionless &amp; private</text><text x="102" y="58" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Private · more friction</text><text x="102" y="304" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Friction &amp; weak privacy</text><text x="514" y="304" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Easy · weak privacy</text><text x="308" y="340" text-anchor="middle" fill="#93a1b0" font-size="11.5">High guest friction &#8594; Frictionless for guests</text><text x="26" y="178" text-anchor="middle" fill="#93a1b0" font-size="11.5" transform="rotate(-90 26 178)">Weak privacy &#8594; Privacy-first</text><circle cx="456.4" cy="84.20000000000002" r="13" fill="none" stroke="#5aa2ff" stroke-opacity="0.35" stroke-width="1.5"/><circle cx="456.4" cy="84.20000000000002" r="8" fill="#5aa2ff"/><text x="445.9" y="73.70000000000002" text-anchor="end" fill="#5aa2ff" font-size="12" font-weight="700">Us (v1)</text><circle cx="244.39999999999998" cy="92.24000000000001" r="5" fill="#93a1b0"/><text x="244.39999999999998" y="80.24000000000001" text-anchor="middle" fill="#93a1b0" font-size="10.5">Google Photos</text><circle cx="401.28" cy="164.6" r="5" fill="#93a1b0"/><text x="413.28" y="168.6" text-anchor="start" fill="#93a1b0" font-size="10.5">FotoOwl</text><circle cx="291.04" cy="194.07999999999998" r="5" fill="#93a1b0"/><text x="303.04" y="198.07999999999998" text-anchor="start" fill="#93a1b0" font-size="10.5">Pro galleries</text><circle cx="257.12" cy="172.64" r="5" fill="#93a1b0"/><text x="245.12" y="176.64" text-anchor="end" fill="#93a1b0" font-size="10.5">Waldo</text><circle cx="223.2" cy="199.44" r="5" fill="#93a1b0"/><text x="211.2" y="203.44" text-anchor="end" fill="#93a1b0" font-size="10.5">PhotoDay</text><circle cx="358.88" cy="231.60000000000002" r="5" fill="#93a1b0"/><text x="370.88" y="235.60000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">Casual apps</text></svg>
+      <div class="legend"><span><i class="dot" style="background:#5aa2ff"></i> Us (v1)</span><span><i class="dot" style="background:#93a1b0"></i> Incumbents</span><span><i class="dot" style="background:#45c777;opacity:.5"></i> Whitespace we target</span></div>
+      <p class="cap">Map 3 — Google Photos is private but account-gated (friction); casual apps are easy but weak on privacy. Nobody combines no-signup anonymous access with a hard privacy posture. Our second defensible corner and the viral-loop advantage.</p>
+    </div>
+
+    <div class="fig">
+      <svg viewBox="0 0 560 380" role="img" aria-label="Map 4 · Who you monetize vs product orientation"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Map 4 · Who you monetize vs product orientation</text><rect x="308" y="44" width="212" height="134" fill="#45c777" opacity="0.07"/><rect x="308" y="44" width="212" height="134" fill="none" stroke="#45c777" stroke-opacity="0.35" stroke-dasharray="3 4" stroke-width="1"/><line x1="308" y1="44" x2="308" y2="312" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="178" x2="520" y2="178" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="44" x2="96" y2="312" stroke="#243040" stroke-width="2"/><line x1="96" y1="312" x2="520" y2="312" stroke="#243040" stroke-width="2"/><text x="514" y="58" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Host-paid experience</text><text x="102" y="58" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Photographer-paid experience</text><text x="102" y="304" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Photographer-paid commerce</text><text x="514" y="304" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Host-paid commerce</text><text x="308" y="340" text-anchor="middle" fill="#93a1b0" font-size="11.5">Monetize photographer &#8594; Monetize the host</text><text x="26" y="178" text-anchor="middle" fill="#93a1b0" font-size="11.5" transform="rotate(-90 26 178)">Commerce / selling &#8594; Experience / privacy</text><circle cx="456.4" cy="84.20000000000002" r="13" fill="none" stroke="#5aa2ff" stroke-opacity="0.35" stroke-width="1.5"/><circle cx="456.4" cy="84.20000000000002" r="8" fill="#5aa2ff"/><text x="456.4" y="69.20000000000002" text-anchor="middle" fill="#5aa2ff" font-size="12" font-weight="700">Us (v1)</text><circle cx="414" cy="70.79999999999998" r="5" fill="#93a1b0"/><text x="402" y="74.79999999999998" text-anchor="end" fill="#93a1b0" font-size="10.5">Google Photos</text><circle cx="435.20000000000005" cy="111" r="5" fill="#93a1b0"/><text x="435.20000000000005" y="133" text-anchor="middle" fill="#93a1b0" font-size="10.5">Casual apps</text><circle cx="350.4" cy="151.20000000000002" r="5" fill="#93a1b0"/><text x="362.4" y="155.20000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">Waldo</text><circle cx="274.08" cy="191.39999999999998" r="5" fill="#93a1b0"/><text x="286.08" y="195.39999999999998" text-anchor="start" fill="#93a1b0" font-size="10.5">FotoOwl</text><circle cx="189.28" cy="231.60000000000002" r="5" fill="#93a1b0"/><text x="201.28" y="235.60000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">Pro galleries</text><circle cx="159.6" cy="271.8" r="5" fill="#93a1b0"/><text x="171.6" y="275.8" text-anchor="start" fill="#93a1b0" font-size="10.5">PhotoDay</text></svg>
+      <div class="legend"><span><i class="dot" style="background:#5aa2ff"></i> Us (v1)</span><span><i class="dot" style="background:#93a1b0"></i> Incumbents</span><span><i class="dot" style="background:#45c777;opacity:.5"></i> Whitespace we target</span></div>
+      <p class="cap">Map 4 — The host-paid / experience corner is shared with casual apps and Google Photos, so the business model alone is not a moat: our edge there is face match + privacy. The money and the strong incumbents sit in the photographer-paid / commerce corner we deliberately skip — the central ICP bet to validate.</p>
+    </div>
+
+    <div class="fig">
+      <svg viewBox="0 0 560 320" role="img" aria-label="Indicative annual cost to a casual host"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Map 5 &#183; Indicative annual cost to a casual host</text><text x="280" y="40" text-anchor="middle" fill="#7e8b99" font-size="11" font-family="monospace">4 events/yr, ~1,500 photos each, host not selling photos</text><line x1="70" y1="250" x2="540" y2="250" stroke="#243040" stroke-width="1" stroke-dasharray="0"/><text x="62" y="254" text-anchor="end" fill="#7e8b99" font-size="10.5" font-family="monospace">$0</text><line x1="70" y1="184" x2="540" y2="184" stroke="#243040" stroke-width="1" stroke-dasharray="2 4"/><text x="62" y="188" text-anchor="end" fill="#7e8b99" font-size="10.5" font-family="monospace">$100</text><line x1="70" y1="118" x2="540" y2="118" stroke="#243040" stroke-width="1" stroke-dasharray="2 4"/><text x="62" y="122" text-anchor="end" fill="#7e8b99" font-size="10.5" font-family="monospace">$200</text><line x1="70" y1="52" x2="540" y2="52" stroke="#243040" stroke-width="1" stroke-dasharray="2 4"/><text x="62" y="56" text-anchor="end" fill="#7e8b99" font-size="10.5" font-family="monospace">$300</text><rect x="70" y="190.6" width="470" height="33" fill="#5aa2ff" opacity="0.10"/><line x1="70" y1="190.6" x2="540" y2="190.6" stroke="#5aa2ff" stroke-width="1.5" stroke-dasharray="4 4"/><text x="76" y="183.6" text-anchor="start" fill="#5aa2ff" font-size="10.5" font-weight="700">Us: target flat price (TBD)</text><text x="109.16666666666666" y="244" text-anchor="middle" fill="#7e8b99" font-size="11" font-weight="700">~$0</text><text x="109.16666666666666" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">Google Photos</text><rect x="164.49999999999997" y="230.2" width="46" height="19.80000000000001" rx="4" fill="#93a1b0"/><text x="187.49999999999997" y="223.2" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="700" font-family="monospace">$30</text><text x="187.49999999999997" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">Casual apps</text><rect x="242.83333333333331" y="210.4" width="46" height="39.599999999999994" rx="4" fill="#93a1b0"/><text x="265.8333333333333" y="203.4" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="700" font-family="monospace">$60</text><text x="265.8333333333333" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">FotoOwl</text><rect x="321.1666666666667" y="118" width="46" height="132" rx="4" fill="#93a1b0"/><text x="344.1666666666667" y="111" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="700" font-family="monospace">$200</text><text x="344.1666666666667" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">Waldo</text><rect x="399.5" y="83.68" width="46" height="166.32" rx="4" fill="#93a1b0"/><text x="422.5" y="76.68" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="700" font-family="monospace">$252</text><text x="422.5" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">Pic-Time</text><rect x="477.8333333333333" y="59.920000000000016" width="46" height="190.07999999999998" rx="4" fill="#93a1b0"/><text x="500.8333333333333" y="52.920000000000016" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="700" font-family="monospace">$288</text><text x="500.8333333333333" y="268" text-anchor="middle" fill="#93a1b0" font-size="10.5">Pixieset</text><text x="280" y="300" text-anchor="middle" fill="#7e8b99" font-size="10" font-family="monospace">PhotoDay omitted: sales-cut model (~$0 if not selling, but requires selling). Figures indicative; confirm live.</text></svg>
+      
+      <p class="cap">Map 5 — For a casual host who is not selling, pro subscription tools cost $200-290/yr while cheap apps and Google Photos are near-free. Our opening: a flat host price well below the pro tools, justified by the face match the cheap options lack. PhotoDay omitted (sales-cut model).</p>
+    </div>
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--green) 40%,transparent);background:color-mix(in srgb,var(--green) 6%,transparent);font-size:13.5px">
+      <b class="b-green">One line across all maps.</b> Our defensible whitespace is casual / community hosts who want real face match, frictionless anonymous guest access, and a hard privacy posture, at a low flat price. The closer any ICP sits to the professional / commerce end, the more we fight strong incumbents on their home turf, and the more our v1 non-goals (print / commerce) hurt us.
+    </div>
+
+
+    <!-- GO-TO-MARKET -->
+    <h2 style="margin-top:46px">14 &#183; Go-to-market</h2>
+    <p class="lede" style="max-width:62ch">The category's playbook is already settled, and it is unusually clean: the delivered photos are the distribution, the QR code at the event is the acquisition mechanic, and comparison SEO plus wedding marketplaces are the discovery layer. Our job is not to invent a channel but to ride the proven loop and make it tighter with face match. Which channels we lead with follows directly from which ICP we bet on (section 13).</p>
+
+    <div class="grid g3">
+      <div class="stat"><div class="lbl" style="color:var(--blue)">QR on invites</div><div class="big">+42.5%</div><div class="note">Rise in QR codes on wedding save-the-dates / invites, 2024&#8594;2026 (Zola).</div></div>
+      <div class="stat"><div class="lbl" style="color:var(--blue)">QR weddings</div><div class="big">15k &#8594; 42k</div><div class="note">Wedibox QR-powered weddings, 2023&#8594;2025 (~2.8&#215;). The mechanic is compounding.</div></div>
+      <div class="stat"><div class="lbl" style="color:var(--blue)">No-app is table stakes</div><div class="big">46 / 50</div><div class="note">Wedding photo apps that need no app and no guest account (browser + QR).</div></div>
+    </div>
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--blue) 30%,transparent);background:color-mix(in srgb,var(--blue) 5%,transparent);font-size:13.5px">
+      <b class="b-blue">The product is the channel.</b> Every guest who scans a QR at an event is exposed to the brand, gets a magic moment (their photos), and is a candidate to host the next event. Incumbents like Waldo say ~95% engage with a photo pushed to them vs ~3-5% who dig through a gallery. Our selfie &#8220;find-yourself&#8221; match makes that moment stronger than a plain shared album, which is what powers the loop below.
+    </div>
+
+    <h3 class="hs">Where the incumbents market &amp; what works for them</h3>
+    <div class="htable" role="table" aria-label="How incumbents acquire customers">
+      <div class="htr hth" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span>Player</span><span>Sells to</span><span>Primary traction channels</span><span>Growth loop</span><span>Takeaway for us</span></div>
+      <div class="htr" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span><b>Waldo</b></span><span>Event organizers, pros</span><span>Push branded photos by SMS; organizer referrals; schools &amp; leagues</span><span>Fast branded delivery &#8594; guests share &#8594; organizer rebooks</span><span>Push delivery + branding = free reach</span></div>
+      <div class="htr" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span><b>PhotoDay</b></span><span>Volume photo studios (B2B)</span><span>Studio word-of-mouth (NPS +93), content, in-product marketing tools, PE-funded sales, lab partnerships</span><span>Studios sell more &#8594; refer peers</span><span>Arm the seller; sales-led for pros</span></div>
+      <div class="htr" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span><b>Pic-Time / Pixieset</b></span><span>Photographers (freemium)</span><span>SEO / content engine, freemium PLG, referral program, UGC &amp; community</span><span>Photographer sites + their clients discover the platform</span><span>Content + freemium + referral</span></div>
+      <div class="htr" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span><b>Casual apps</b></span><span>Couples / hosts</span><span>QR-at-event exposure, comparison SEO + original-data reports, wedding marketplaces (Knot/Zola/Bodas), social film-look, Product Hunt</span><span>Guest scans QR &#8594; becomes the next host</span><span>This is our arena &#8212; ride the QR loop</span></div>
+      <div class="htr" style="grid-template-columns:0.8fr 1fr 1.9fr 1.5fr 1.3fr"><span><b>Google Photos</b></span><span>Consumers</span><span>Default / pre-installed, zero friction, Google distribution</span><span>Everyone already has it</span><span>The free baseline to beat on the magic moment</span></div>
+    </div>
+
+    <h3 class="hs">The viral growth loop (the category's compounding engine)</h3>
+    <div class="fig">
+      <svg viewBox="0 0 560 390" role="img" aria-label="Face-match viral growth loop"><defs><marker id="fw" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5aa2ff"/></marker></defs><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">The viral growth loop (why the category compounds)</text><line x1="300.2" y1="84.7" x2="368.0" y2="133.9" stroke="#5aa2ff" stroke-opacity="0.6" stroke-width="2" marker-end="url(#fw)"/><line x1="384.5" y1="175.3" x2="358.6" y2="254.9" stroke="#5aa2ff" stroke-opacity="0.6" stroke-width="2" marker-end="url(#fw)"/><line x1="324.4" y1="283.5" x2="240.6" y2="283.5" stroke="#5aa2ff" stroke-opacity="0.6" stroke-width="2" marker-end="url(#fw)"/><line x1="202.9" y1="259.7" x2="177.0" y2="180.1" stroke="#5aa2ff" stroke-opacity="0.6" stroke-width="2" marker-end="url(#fw)"/><line x1="188.0" y1="136.8" x2="255.7" y2="87.6" stroke="#5aa2ff" stroke-opacity="0.6" stroke-width="2" marker-end="url(#fw)"/><text x="280" y="182" text-anchor="middle" fill="#5aa2ff" font-size="14" font-weight="700">Face-match</text><text x="280" y="200" text-anchor="middle" fill="#5aa2ff" font-size="14" font-weight="700">viral loop</text><text x="280" y="218" text-anchor="middle" fill="#7e8b99" font-size="10" font-family="monospace">tighter than a shared album</text><circle cx="280.0" cy="70.0" r="21" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/><text x="280.0" y="75.0" text-anchor="middle" fill="#5aa2ff" font-size="15" font-weight="700">1</text><text x="280.0" y="33.0" text-anchor="middle" fill="#93a1b0" font-size="11">Host creates</text><text x="280.0" y="47.0" text-anchor="middle" fill="#93a1b0" font-size="11">event + QR</text><circle cx="392.2" cy="151.5" r="21" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/><text x="392.2" y="156.5" text-anchor="middle" fill="#5aa2ff" font-size="15" font-weight="700">2</text><text x="423.2" y="149.5" text-anchor="start" fill="#93a1b0" font-size="11">Guest scans, selfie</text><text x="423.2" y="163.5" text-anchor="start" fill="#93a1b0" font-size="11">→ their photos</text><circle cx="349.4" cy="283.5" r="21" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/><text x="349.4" y="288.5" text-anchor="middle" fill="#5aa2ff" font-size="15" font-weight="700">3</text><text x="380.4" y="281.5" text-anchor="start" fill="#93a1b0" font-size="11">Guest shares</text><text x="380.4" y="295.5" text-anchor="start" fill="#93a1b0" font-size="11">+ claims later</text><circle cx="210.6" cy="283.5" r="21" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/><text x="210.6" y="288.5" text-anchor="middle" fill="#5aa2ff" font-size="15" font-weight="700">4</text><text x="179.6" y="281.5" text-anchor="end" fill="#93a1b0" font-size="11">Others see a</text><text x="179.6" y="295.5" text-anchor="end" fill="#93a1b0" font-size="11">find-yourself gallery</text><circle cx="167.8" cy="151.5" r="21" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/><text x="167.8" y="156.5" text-anchor="middle" fill="#5aa2ff" font-size="15" font-weight="700">5</text><text x="136.8" y="149.5" text-anchor="end" fill="#93a1b0" font-size="11">They host</text><text x="136.8" y="163.5" text-anchor="end" fill="#93a1b0" font-size="11">their own event</text></svg>
+      
+      <p class="cap">The loop every winner rides: a host sets up a QR gallery, guests scan and get their own photos, they share and claim, new people see a branded find-yourself gallery, and some of them host their own event. Face match tightens step 2 (the magic moment) and step 3 (claim-later), which is where plain shared-album apps leak.</p>
+    </div>
+
+    <h3 class="hs">Our GTM by ICP (channels follow the ICP bet)</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 4px">Same hypotheses as section 13. Lead where the loop is strongest and the incumbents weakest (casual / community), expand toward the professional end only after the loop is proven.</p>
+    <div class="htable" role="table" aria-label="Our GTM by ICP">
+      <div class="htr hth" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span>Candidate ICP</span><span>GTM motion</span><span>Primary channels</span><span>Beachhead play</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span><b>Casual host <span class="tag open" style="font-size:9px">lead</span></b></span><span>Product-led, self-serve</span><span>In-event QR loop, comparison SEO + a citable data report, wedding marketplaces, referral</span><span><b class="b-green">Win weddings &amp; parties; every event seeds the next host</b></span></div>
+      <div class="htr" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span><b>Community / club / team</b></span><span>PLG + light community</span><span>Organizer referral, Reddit / Facebook groups, QR loop</span><span><b class="b-green">Recurring events = repeat usage, cheap retention</b></span></div>
+      <div class="htr" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span><b>Event organizer / venue</b></span><span>PLG + partnerships</span><span>Venue / planner / organizer partnerships, referral</span><span><b class="b-yellow">B2B2C: one organizer = many events</b></span></div>
+      <div class="htr" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span><b>Semi-pro photographer</b></span><span>Freemium PLG</span><span>Photographer communities, content, referral</span><span><b class="b-orange">Only after the casual loop is proven; win on price + simplicity</b></span></div>
+      <div class="htr" style="grid-template-columns:1.1fr 1fr 1.9fr 1.8fr"><span><b>Volume photographer</b></span><span>&#8212; avoid v1</span><span>n/a</span><span><b style="color:var(--red)">Their value is print commerce &#8212; our non-goal</b></span></div>
+    </div>
+
+    <h3 class="hs">Channel priority for the lead ICP</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 4px">Where to spend first. Blue dot is our core wedge; the green box is the do-first zone (high fit for casual / community hosts, low cost to run).</p>
+    <div class="fig">
+      <svg viewBox="0 0 560 380" role="img" aria-label="Channel priority for our lead ICP (casual / community hosts)"><text x="280" y="22" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Channel priority for our lead ICP (casual / community hosts)</text><rect x="308" y="44" width="212" height="134" fill="#45c777" opacity="0.07"/><rect x="308" y="44" width="212" height="134" fill="none" stroke="#45c777" stroke-opacity="0.35" stroke-dasharray="3 4" stroke-width="1"/><line x1="308" y1="44" x2="308" y2="312" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="178" x2="520" y2="178" stroke="#243040" stroke-width="1.5" stroke-dasharray="2 4"/><line x1="96" y1="44" x2="96" y2="312" stroke="#243040" stroke-width="2"/><line x1="96" y1="312" x2="520" y2="312" stroke="#243040" stroke-width="2"/><text x="514" y="58" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">Do first</text><text x="102" y="58" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Easy, lower payoff</text><text x="102" y="304" text-anchor="start" fill="#7e8b99" font-size="9.5" font-family="monospace">Deprioritise</text><text x="514" y="304" text-anchor="end" fill="#7e8b99" font-size="9.5" font-family="monospace">High payoff, harder</text><text x="308" y="340" text-anchor="middle" fill="#93a1b0" font-size="11.5">Low fit for our ICP &#8594; High fit</text><text x="26" y="178" text-anchor="middle" fill="#93a1b0" font-size="11.5" transform="rotate(-90 26 178)">Hard / costly &#8594; Easy / low cost</text><circle cx="477.6" cy="84.20000000000002" r="13" fill="none" stroke="#5aa2ff" stroke-opacity="0.35" stroke-width="1.5"/><circle cx="477.6" cy="84.20000000000002" r="8" fill="#5aa2ff"/><text x="462.6" y="88.20000000000002" text-anchor="end" fill="#5aa2ff" font-size="12" font-weight="700">In-event QR loop</text><circle cx="426.72" cy="119.04000000000002" r="5" fill="#93a1b0"/><text x="438.72" y="123.04000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">Referral program</text><circle cx="435.20000000000005" cy="199.44" r="5" fill="#93a1b0"/><text x="447.20000000000005" y="203.44" text-anchor="start" fill="#93a1b0" font-size="10.5">Comparison SEO</text><circle cx="375.84000000000003" cy="183.36" r="5" fill="#93a1b0"/><text x="363.84000000000003" y="187.36" text-anchor="end" fill="#93a1b0" font-size="10.5">Wedding marketplaces</text><circle cx="329.20000000000005" cy="151.20000000000002" r="5" fill="#93a1b0"/><text x="317.20000000000005" y="155.20000000000002" text-anchor="end" fill="#93a1b0" font-size="10.5">Instagram / TikTok</text><circle cx="299.52" cy="129.76" r="5" fill="#93a1b0"/><text x="287.52" y="133.76" text-anchor="end" fill="#93a1b0" font-size="10.5">Community (Reddit/FB)</text><circle cx="358.88" cy="231.60000000000002" r="5" fill="#93a1b0"/><text x="370.88" y="235.60000000000002" text-anchor="start" fill="#93a1b0" font-size="10.5">Organizer / venue partners</text><circle cx="257.12" cy="92.24000000000001" r="5" fill="#93a1b0"/><text x="257.12" y="80.24000000000001" text-anchor="middle" fill="#93a1b0" font-size="10.5">Product Hunt launch</text><circle cx="265.6" cy="253.04" r="5" fill="#93a1b0"/><text x="277.6" y="257.03999999999996" text-anchor="start" fill="#93a1b0" font-size="10.5">Paid ads</text></svg>
+      <div class="legend"><span><i class="dot" style="background:#5aa2ff"></i> Our core wedge</span><span><i class="dot" style="background:#93a1b0"></i> Supporting channels</span><span><i class="dot" style="background:#45c777;opacity:.5"></i> Do-first zone</span></div>
+      <p class="cap">The in-event QR loop and a referral program sit top-right: highest fit, lowest cost, because the product carries them. Comparison SEO + one citable original-data report (as JollyPics and Fotify do) and wedding marketplaces are high-payoff but slower. Paid ads are last: costly and weak fit for a viral, low-ARPU casual product.</p>
+    </div>
+
+    <h3 class="hs">Phased plan</h3>
+    <div class="fig">
+      <svg viewBox="0 0 880 150" role="img" aria-label="Phased go-to-market plan"><line x1="110" y1="48" x2="770" y2="48" stroke="#243040" stroke-width="2"/><circle cx="120" cy="48" r="9" fill="#e8c34a"/><text x="120" y="76" text-anchor="middle" fill="#e8c34a" font-size="13" font-weight="700">Phase 1 · Beachhead</text><text x="120" y="96" text-anchor="middle" fill="#93a1b0" font-size="11">Casual hosts (weddings/parties)</text><text x="120" y="111" text-anchor="middle" fill="#93a1b0" font-size="11">QR loop + comparison SEO</text><circle cx="340" cy="48" r="9" fill="#5aa2ff"/><text x="340" y="76" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">Phase 2 · Loop</text><text x="340" y="96" text-anchor="middle" fill="#93a1b0" font-size="11">Referral engine +</text><text x="340" y="111" text-anchor="middle" fill="#93a1b0" font-size="11">wedding marketplaces</text><circle cx="560" cy="48" r="9" fill="#5aa2ff"/><text x="560" y="76" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">Phase 3 · Expand</text><text x="560" y="96" text-anchor="middle" fill="#93a1b0" font-size="11">Event organizers, venues,</text><text x="560" y="111" text-anchor="middle" fill="#93a1b0" font-size="11">recurring community events</text><circle cx="760" cy="48" r="9" fill="#45c777"/><text x="760" y="76" text-anchor="middle" fill="#45c777" font-size="13" font-weight="700">Phase 4 · Widen</text><text x="760" y="96" text-anchor="middle" fill="#93a1b0" font-size="11">Semi-pro photographers</text><text x="760" y="111" text-anchor="middle" fill="#93a1b0" font-size="11">(only after loop proven)</text><text x="770" y="32" text-anchor="middle" fill="#7e8b99" font-size="10" font-family="monospace">paid ads last</text></svg>
+      
+      <p class="cap">Sequence the ICPs rather than chase all at once: prove the casual-host loop first, turn on referral + marketplaces, then expand to organizers / venues and recurring community events, and only widen to semi-pro photographers once the loop is working. Paid acquisition stays last.</p>
+    </div>
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--green) 40%,transparent);background:color-mix(in srgb,var(--green) 6%,transparent);font-size:13.5px">
+      <b class="b-green">GTM in one line.</b> Don't invent a channel. Ride the proven QR-at-event loop, make it tighter with the selfie find-yourself magic moment, and win discovery through comparison SEO + one citable original-data report and the wedding marketplaces. Sequence the ICPs casual &#8594; community / organizer &#8594; photographer. Keep guests free, price the host, and keep paid ads last.
+    </div>
+
+  </div><!-- /tab-prd -->
+
+  <div class="tabpanel" id="tab-hld">
+
+  <!-- INDEX -->
+  <nav class="toc">
+    <div class="tl">Index</div>
+    <ol>
+      <li><a href="#s01">System architecture</a></li>
+      <li><a href="#s02">Upload flow</a></li>
+      <li><a href="#s03">Serve &amp; the face ACL</a></li>
+      <li><a href="#s3e">Deep dive: presigned PUT/GET key mapping</a></li>
+      <li><a href="#s3b">Share &amp; claim-later flow</a></li>
+      <li><a href="#s3c">Party / event mode</a></li>
+      <li><a href="#s04">Cost estimate &amp; staged deploy</a></li>
+      <li><a href="#s05">Capacity</a></li>
+      <li><a href="#s5b">Pricing, MRR &amp; breakeven</a></li>
+      <li><a href="#s06">Limits &amp; retention</a></li>
+      <li><a href="#s07">Stack decisions</a></li>
+      <li><a href="#s08">Tech stack (Go)</a></li>
+      <li><a href="#s8b">Design &amp; components</a></li>
+      <li><a href="#s09">Skills per phase</a></li>
+      <li><a href="#s10">Test strategy</a></li>
+      <li><a href="#s11">Phased delivery</a></li>
+      <li><a href="#s12">Upload velocity &amp; quota</a></li>
+      <li><a href="#s13">Decisions &amp; what's left</a></li>
+    </ol>
+  </nav>
+
+  <!-- ARCHITECTURE -->
+  <h2 id="s01"><span class="n" style="font-variant-numeric:tabular-nums">01</span> System architecture <span class="tag decided">Decided</span></h2>
+  <p class="lede" style="max-width:58ch">Rented server(s) run the app, the InsightFace processor, and the vector DB; Cloudflare provides storage (R2) and edge only. The golden rule: <b>image bytes travel browser&nbsp;&harr;&nbsp;R2 directly and never transit our server</b>. The server handles only the auth decision and the face pipeline. At low scale this is one box; at 50&nbsp;TB it splits into app + a dedicated vector store + a one-time GPU batch (see Cost).</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 900 430" role="img" aria-label="System architecture diagram">
+      <defs>
+        <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#93a1b0"/></marker>
+        <marker id="aro" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" style="fill:var(--orange)"/></marker>
+      </defs>
+
+      <!-- browser -->
+      <rect x="30" y="160" width="150" height="100" rx="12" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/>
+      <text x="105" y="200" text-anchor="middle" fill="#e6edf3" font-size="15" font-weight="600">Browser</text>
+      <text x="105" y="222" text-anchor="middle" fill="#93a1b0" font-size="11.5" font-family="monospace">user client</text>
+
+      <!-- cloudflare group -->
+      <rect x="330" y="30" width="240" height="180" rx="14" fill="none" stroke="#f38020" stroke-width="1.3" stroke-dasharray="4 4"/>
+      <text x="450" y="52" text-anchor="middle" fill="#f38020" font-size="12" font-family="monospace" letter-spacing="1">CLOUDFLARE EDGE</text>
+      <rect x="352" y="66" width="196" height="54" rx="10" style="fill:var(--panel2);stroke:var(--orange)" stroke-width="1.5"/>
+      <text x="450" y="90" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="600">R2 bucket</text>
+      <text x="450" y="108" text-anchor="middle" fill="#93a1b0" font-size="11" font-family="monospace">originals/ · thumbs/</text>
+      <rect x="352" y="130" width="196" height="50" rx="10" fill="#0f151c" stroke="#f38020" stroke-width="1.3"/>
+      <text x="450" y="150" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="600">Queue + CDN</text>
+      <text x="450" y="167" text-anchor="middle" fill="#93a1b0" font-size="10.5" font-family="monospace">events · edge cache</text>
+
+      <!-- server group -->
+      <rect x="690" y="30" width="190" height="370" rx="14" fill="none" stroke="#45c777" stroke-width="1.3" stroke-dasharray="4 4"/>
+      <text x="785" y="52" text-anchor="middle" fill="#45c777" font-size="12" font-family="monospace" letter-spacing="1">APP SERVER</text>
+      <rect x="708" y="66" width="154" height="58" rx="10" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/>
+      <text x="785" y="90" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="600">App / API</text>
+      <text x="785" y="108" text-anchor="middle" fill="#93a1b0" font-size="10.5" font-family="monospace">login · mint URLs</text>
+      <rect x="708" y="134" width="154" height="58" rx="10" fill="#0f151c" stroke="#45c777" stroke-width="1.5"/>
+      <text x="785" y="158" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="600">InsightFace</text>
+      <text x="785" y="176" text-anchor="middle" fill="#93a1b0" font-size="10.5" font-family="monospace">detect + embed</text>
+      <rect x="708" y="202" width="154" height="62" rx="10" fill="#0f151c" stroke="#b17dff" stroke-width="1.5"/>
+      <text x="785" y="226" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="600">Postgres</text>
+      <text x="785" y="244" text-anchor="middle" fill="#93a1b0" font-size="10.5" font-family="monospace">pgvector · ACL</text>
+
+      <!-- data plane: browser <-> R2 (orange, thick) -->
+      <path d="M180,195 C250,150 290,110 350,96" fill="none" style="stroke:var(--orange)" stroke-width="2.5" marker-end="url(#aro)"/>
+      <path d="M350,112 C290,150 250,180 180,215" fill="none" style="stroke:var(--orange)" stroke-width="2.5" marker-end="url(#aro)"/>
+      <text x="255" y="128" style="fill:var(--orange)" font-size="11" font-family="monospace" font-weight="600">image bytes (direct)</text>
+
+      <!-- control plane: browser <-> app (blue) -->
+      <path d="M180,235 C400,330 560,330 706,210" fill="none" stroke="#5aa2ff" stroke-width="1.6" marker-end="url(#ar)" opacity=".9"/>
+      <text x="420" y="345" fill="#5aa2ff" font-size="11" font-family="monospace">auth + presigned URL request</text>
+
+      <!-- R2 event -> queue -> server -->
+      <path d="M548,150 C620,150 650,160 706,160" fill="none" stroke="#93a1b0" stroke-width="1.4" marker-end="url(#ar)"/>
+      <text x="600" y="143" fill="#93a1b0" font-size="10.5" font-family="monospace">event</text>
+
+      <!-- server pulls object from R2 (free egress) -->
+      <path d="M706,120 C640,112 600,110 550,100" fill="none" stroke="#93a1b0" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+      <text x="585" y="128" fill="#93a1b0" font-size="10.5" font-family="monospace">pull (free egress)</text>
+    </svg>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--orange)"></i> Data plane — image bytes, browser&harr;R2</span>
+      <span><i class="dot" style="background:var(--blue)"></i> Control plane — auth &amp; URL minting</span>
+      <span><i class="dot" style="background:var(--muted)"></i> Internal — events &amp; processing</span>
+    </div>
+    <p class="cap">Fig 1 — The server issues capabilities (signed URLs); Cloudflare enforces them. Bytes never touch our server.</p>
+  </div>
+
+  <!-- UPLOAD FLOW -->
+  <h2 id="s02"><span class="n" style="font-variant-numeric:tabular-nums">02</span> Upload flow</h2>
+  <p class="lede">"No middleware" means no byte-proxy, not no auth endpoint. The auth surface is ~3 small routes the files never pass through.</p>
+  <div class="flow-row">
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">1</div><h4>Login</h4><p>User authenticates; the box issues a session / JWT. The one piece that must live on the server.</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">2</div><h4>Request upload</h4><p>Browser asks the box; it checks the session and mints a <b>presigned PUT URL</b> scoped to one key, ~5-min expiry.</p></div>
+    <div class="step dp"><div class="num" style="font-variant-numeric:tabular-nums">3</div><h4>PUT to R2</h4><p>Browser uploads the file straight to R2 with that URL. The bytes never touch our server.</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">4</div><h4>Process</h4><p>R2 event &rarr; Queue &rarr; server pulls the object (free egress), runs InsightFace, writes embedding + matches to the vector DB.</p></div>
+  </div>
+
+  <!-- SERVE FLOW -->
+  <h2 id="s03"><span class="n" style="font-variant-numeric:tabular-nums">03</span> Serve &amp; the face ACL</h2>
+  <p class="lede">The public bucket URL is never exposed. The access-control decision happens at the moment the box mints the URL, enforced at the byte level.</p>
+  <div class="fig">
+    <svg viewBox="0 0 860 250" role="img" aria-label="Serve and ACL sequence">
+      <defs><marker id="ar2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#93a1b0"/></marker></defs>
+      <!-- lanes -->
+      <text x="90" y="28" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="600">Browser</text>
+      <text x="430" y="28" text-anchor="middle" fill="#45c777" font-size="13" font-weight="600">App / Postgres</text>
+      <text x="770" y="28" text-anchor="middle" style="fill:var(--orange)" font-size="13" font-weight="600">R2</text>
+      <line x1="90" y1="40" x2="90" y2="235" stroke="#243040" stroke-width="1.5"/>
+      <line x1="430" y1="40" x2="430" y2="235" stroke="#243040" stroke-width="1.5"/>
+      <line x1="770" y1="40" x2="770" y2="235" stroke="#243040" stroke-width="1.5"/>
+      <!-- step 1 -->
+      <path d="M90,70 L424,70" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+      <text x="100" y="62" fill="#e6edf3" font-size="11.5">GET /my-images</text>
+      <!-- self query -->
+      <path d="M430,100 C500,100 500,128 432,128" fill="none" stroke="#b17dff" stroke-width="1.5" marker-end="url(#ar2)"/>
+      <text x="470" y="98" fill="#b17dff" font-size="11" font-family="monospace">query viewer_matches</text>
+      <!-- return signed urls -->
+      <path d="M424,160 L94,160" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+      <text x="150" y="152" fill="#e6edf3" font-size="11.5">presigned GET URLs (thumbs, short TTL)</text>
+      <!-- fetch bytes -->
+      <path d="M90,200 L764,200" style="stroke:var(--orange)" stroke-width="2.5" marker-end="url(#ar2)"/>
+      <text x="300" y="192" style="fill:var(--orange)" font-size="11.5" font-weight="600">load thumbnails directly from R2 / CDN</text>
+    </svg>
+    <p class="cap">Fig 2 — Only the server knows which images a face matches, so URL-minting is the authorization gate. Full-res uses the same pattern on click.</p>
+  </div>
+  <div class="card muted" style="font-size:14px">
+    <b class="b-purple">Why the box can't be removed from auth:</b> only Postgres holds the match table, so the signed-URL mint must happen server-side after a DB check. A pure edge Worker could do it only if the ACL also lived at the edge (Cloudflare D1 + a Worker with the R2 binding) — a valid later variant, not needed for v1. Cloudflare Access (Zero-Trust SSO) solves authn for a known set of people, but not per-image face-ACL for open signups, so it is not the user-facing auth here.
+  </div>
+
+  <!-- DEEP DIVE: KEYS -->
+  <h2 id="s3e"><span class="n" style="font-variant-numeric:tabular-nums">3e</span> Deep dive: presigned PUT / GET key mapping</h2>
+  <p class="lede">Because our server is never in the byte path, <b>the object key is the join</b> between an R2 object and our DB row. The server generates the key and writes the row <i>before</i> the bytes exist, so the mapping is authoritative from the start.</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 840 360" role="img" aria-label="Presigned PUT sequence">
+      <defs>
+        <marker id="pg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#93a1b0"/></marker>
+        <marker id="po" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" style="fill:var(--orange)"/></marker>
+      </defs>
+      <!-- lane headers -->
+      <text x="200" y="26" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="600">Browser</text>
+      <text x="470" y="26" text-anchor="middle" fill="#45c777" font-size="13" font-weight="600">Server (App · Worker · Postgres)</text>
+      <text x="740" y="26" text-anchor="middle" style="fill:var(--orange)" font-size="13" font-weight="600">R2</text>
+      <line x1="200" y1="40" x2="200" y2="348" stroke="#243040" stroke-width="1.5"/>
+      <line x1="470" y1="40" x2="470" y2="348" stroke="#243040" stroke-width="1.5"/>
+      <line x1="740" y1="40" x2="740" y2="348" stroke="#243040" stroke-width="1.5"/>
+      <!-- step 1 -->
+      <circle cx="40" cy="78" r="11" fill="#5aa2ff"/><text x="40" y="82" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">1</text>
+      <text x="206" y="70" fill="#e6edf3" font-size="11">POST /uploads/intent · metadata only</text>
+      <path d="M200,78 L462,78" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#pg)"/>
+      <!-- step 2 node -->
+      <circle cx="40" cy="114" r="11" fill="#45c777"/><text x="40" y="118" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">2</text>
+      <rect x="348" y="102" width="244" height="24" rx="7" fill="#0f151c" stroke="#45c777" stroke-width="1.2"/>
+      <text x="470" y="118" text-anchor="middle" fill="#e6edf3" font-size="10.5">authorise · quota / velocity OK</text>
+      <!-- step 3 node -->
+      <circle cx="40" cy="150" r="11" fill="#45c777"/><text x="40" y="154" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">3</text>
+      <rect x="330" y="138" width="280" height="24" rx="7" fill="#0f151c" stroke="#b17dff" stroke-width="1.3"/>
+      <text x="470" y="154" text-anchor="middle" fill="#e6edf3" font-size="10.5">generate key + write pending row = the mapping</text>
+      <!-- step 4 -->
+      <circle cx="40" cy="186" r="11" fill="#5aa2ff"/><text x="40" y="190" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">4</text>
+      <text x="212" y="178" fill="#e6edf3" font-size="11">presigned PUT URL + image_id</text>
+      <path d="M470,186 L208,186" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#pg)"/>
+      <!-- step 5 orange -->
+      <circle cx="40" cy="222" r="11" style="fill:var(--orange)"/><text x="40" y="226" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">5</text>
+      <text x="300" y="214" style="fill:var(--orange)" font-size="11" font-weight="600">PUT bytes to that key (signature-bound)</text>
+      <path d="M200,222 L732,222" style="stroke:var(--orange)" stroke-width="2.5" marker-end="url(#po)"/>
+      <!-- step 6 -->
+      <circle cx="40" cy="258" r="11" style="fill:var(--orange)"/><text x="40" y="262" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">6</text>
+      <text x="486" y="250" fill="#e6edf3" font-size="11">object-created event (key, size, etag)</text>
+      <path d="M740,258 L478,258" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#pg)"/>
+      <!-- step 7 node -->
+      <circle cx="40" cy="294" r="11" fill="#45c777"/><text x="40" y="298" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">7</text>
+      <rect x="338" y="282" width="264" height="24" rx="7" fill="#0f151c" stroke="#45c777" stroke-width="1.2"/>
+      <text x="470" y="298" text-anchor="middle" fill="#e6edf3" font-size="10.5">reverse-lookup by key → uploaded · true-up</text>
+      <!-- step 8 node -->
+      <circle cx="40" cy="330" r="11" fill="#45c777"/><text x="40" y="334" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">8</text>
+      <rect x="340" y="318" width="260" height="24" rx="7" fill="#0f151c" stroke="#45c777" stroke-width="1.2"/>
+      <text x="470" y="334" text-anchor="middle" fill="#e6edf3" font-size="10.5">thumbnail + detect + embed → faces · progress</text>
+    </svg>
+    <p class="cap">Fig 2a — Presigned PUT. Steps 2-3 author the key and the DB row <i>before</i> any bytes exist; orange is the only hop carrying image bytes.</p>
+  </div>
+
+  <div class="fig">
+    <svg viewBox="0 0 840 300" role="img" aria-label="Presigned GET sequence">
+      <defs>
+        <marker id="gg" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#93a1b0"/></marker>
+        <marker id="go" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" style="fill:var(--orange)"/></marker>
+      </defs>
+      <text x="200" y="26" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="600">Browser</text>
+      <text x="470" y="26" text-anchor="middle" fill="#45c777" font-size="13" font-weight="600">Server (App · Postgres)</text>
+      <text x="740" y="26" text-anchor="middle" style="fill:var(--orange)" font-size="13" font-weight="600">R2 / CDN</text>
+      <line x1="200" y1="40" x2="200" y2="288" stroke="#243040" stroke-width="1.5"/>
+      <line x1="470" y1="40" x2="470" y2="288" stroke="#243040" stroke-width="1.5"/>
+      <line x1="740" y1="40" x2="740" y2="288" stroke="#243040" stroke-width="1.5"/>
+      <!-- 1 -->
+      <circle cx="40" cy="78" r="11" fill="#5aa2ff"/><text x="40" y="82" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">1</text>
+      <text x="206" y="70" fill="#e6edf3" font-size="11">GET /collections/:id/my-photos</text>
+      <path d="M200,78 L462,78" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#gg)"/>
+      <!-- 2 node (ACL) -->
+      <circle cx="40" cy="114" r="11" fill="#f06c6c"/><text x="40" y="118" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">2</text>
+      <rect x="330" y="102" width="280" height="24" rx="7" fill="#0f151c" stroke="#f06c6c" stroke-width="1.3"/>
+      <text x="470" y="118" text-anchor="middle" fill="#e6edf3" font-size="10.5">ACL: viewer_matches — only my rows = the gate</text>
+      <!-- 3 node -->
+      <circle cx="40" cy="150" r="11" fill="#45c777"/><text x="40" y="154" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">3</text>
+      <rect x="348" y="138" width="244" height="24" rx="7" fill="#0f151c" stroke="#45c777" stroke-width="1.2"/>
+      <text x="470" y="154" text-anchor="middle" fill="#e6edf3" font-size="10.5">resolve r2_key per matched image</text>
+      <!-- 4 node -->
+      <circle cx="40" cy="186" r="11" fill="#45c777"/><text x="40" y="190" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">4</text>
+      <rect x="336" y="174" width="268" height="24" rx="7" fill="#0f151c" stroke="#b17dff" stroke-width="1.3"/>
+      <text x="470" y="190" text-anchor="middle" fill="#e6edf3" font-size="10.5">mint SigV4 presigned GET · scoped + expiring</text>
+      <!-- 5 -->
+      <circle cx="40" cy="222" r="11" fill="#5aa2ff"/><text x="40" y="226" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">5</text>
+      <text x="212" y="214" fill="#e6edf3" font-size="11">batch of signed URLs per page (50–100) · no creds</text>
+      <path d="M470,222 L208,222" stroke="#93a1b0" stroke-width="1.5" marker-end="url(#gg)"/>
+      <!-- 6 orange -->
+      <circle cx="40" cy="258" r="11" style="fill:var(--orange)"/><text x="40" y="262" text-anchor="middle" fill="#0b0f14" font-size="12" font-weight="700">6</text>
+      <text x="300" y="250" style="fill:var(--orange)" font-size="11" font-weight="600">fetch direct · R2 checks HMAC + expiry</text>
+      <path d="M200,258 L732,258" style="stroke:var(--orange)" stroke-width="2.5" marker-end="url(#go)"/>
+    </svg>
+    <p class="cap">Fig 2b — Presigned GET. Step 2 (red) is the ACL gate: only the viewer's own matched rows ever become URLs, so a non-matched photo's URL is never minted.</p>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <h4 style="margin:0 0 8px">Presigned PUT — key → image</h4>
+      <ol style="margin:0;padding-left:20px;font-size:13.5px">
+        <li style="margin:6px 0"><b>Intent call.</b> Client sends metadata only (no bytes): <code>collection_id</code>, filename, content-type, size, hash.</li>
+        <li style="margin:6px 0"><b>Authorise.</b> Session valid? May upload to this collection? Quota/velocity OK?</li>
+        <li style="margin:6px 0"><b>Server generates the key</b> — client never picks it: <code>originals/&lt;collection_id&gt;/&lt;uuid&gt;</code>.</li>
+        <li style="margin:6px 0"><b>Write the DB row first</b> (<code>status=pending</code>) with that key. <b>This row is the mapping</b> key↔image↔collection↔uploader — it exists before the bytes.</li>
+        <li style="margin:6px 0"><b>Mint presigned PUT/POST</b> scoped to exactly that key + size range, short TTL. Return URL + <code>image_id</code>.</li>
+        <li style="margin:6px 0"><b>Client uploads to R2</b> at that key only — can't use another key, collide, or exceed size (signature-bound).</li>
+        <li style="margin:6px 0"><b>R2 confirms</b> via object-created event (key, real size, etag) → queue.</li>
+        <li style="margin:6px 0"><b>Reverse lookup + process:</b> find row by unique <code>r2_key</code>, flip to <code>uploaded</code>, true-up size, thumbnail + detect + embed, write <code>faces</code>, bump progress.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 8px">Presigned GET — serving a user's photos</h4>
+      <ol style="margin:0;padding-left:20px;font-size:13.5px">
+        <li style="margin:6px 0"><b>Gallery request.</b> Viewer (valid session) calls <code>/collections/&lt;id&gt;/my-photos</code>.</li>
+        <li style="margin:6px 0"><b>ACL query.</b> <code>viewer_matches WHERE viewer_id=me AND collection_id=X</code> → the image_ids this face matched. <b>The gate: only these become URLs.</b></li>
+        <li style="margin:6px 0"><b>Resolve keys.</b> Read <code>r2_key_thumb</code> (and <code>r2_key_original</code> on click) from each row.</li>
+        <li style="margin:6px 0"><b>Mint presigned GET:</b> R2 URL + a SigV4 HMAC over {GET, bucket, key, expiry} signed with our R2 secret. Proves "may GET this one key until T" — browser never holds a credential; expiry is baked in.</li>
+        <li style="margin:6px 0"><b>Return a batch of signed URLs per page</b> (e.g. 50–100 in one response) — not one round-trip per image. Signing is a local HMAC, µs each, no call to R2. Large galleries paginate; only full-res (step 7) is minted one-at-a-time, on click.</li>
+        <li style="margin:6px 0"><b>Browser fetches</b> each thumb straight from R2/CDN; R2 recomputes the HMAC, checks expiry, serves. CDN caches by key.</li>
+        <li style="margin:6px 0"><b>Full-res on click</b> — same mint for the original, short TTL.</li>
+        <li style="margin:6px 0"><b>Expiry/leakage:</b> URL dies at TTL; and a non-matched photo's URL is <b>never generated</b>, so the viewer is never handed any way to fetch a photo they're not in. ACL holds at the byte level.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="card muted" style="font-size:13.5px">
+    In both directions the <code>r2_key</code> on the <code>images</code> row is the stable handle: the server owns it, records it, and signs scoped, expiring grants against it. The client only ever receives single-key, time-boxed capabilities — never the bucket, never a credential.
+  </div>
+
+  <!-- SHARE / CLAIM FLOW -->
+  <h2 id="s3b"><span class="n" style="font-variant-numeric:tabular-nums">3b</span> Share &amp; claim-later flow <span class="tag decided">Updated</span></h2>
+  <p class="lede">Two roles: <b>owners</b> upload collections, <b>viewers</b> open a share link and find themselves. Viewers are anonymous first and claim an account later.</p>
+  <div class="flow-row">
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">1</div><h4>Owner shares</h4><p>Upload a collection → an unguessable <code>share_token</code> → public link <code>/c/&lt;token&gt;</code>. A link, not public photos: nothing shows until a face matches.</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">2</div><h4>Viewer opens</h4><p>Anonymous session (signed cookie). Consent notice shown here — the biometric enrol moment.</p></div>
+    <div class="step dp"><div class="num" style="font-variant-numeric:tabular-nums">3</div><h4>Selfie → match</h4><p>Camera capture → embed → NN search <b>scoped to that collection</b> → unique result link (capability token bound to viewer + collection).</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">4</div><h4>Claim later</h4><p>Optional email + password → create/attach a <code>users</code> row, migrate the anonymous match set onto it. Future logins instant; same face aggregates across collections. <b>Top of the loop:</b> the result/claim screen invites the guest to host their own event.</p></div>
+  </div>
+  <div class="card" style="border-color:color-mix(in srgb,var(--red) 35%,transparent);background:color-mix(in srgb,var(--red) 5%,transparent);font-size:13.5px">
+    <b class="b-red">Honest security caveats.</b> Share and result links are <b>capability URLs</b> (bearer secrets) — bind to session, short TTL for anonymous, require claim for durable access, allow owner revocation. And the <b>impersonation attack is inherent</b> to find-your-face galleries: someone could upload another person's face to harvest their photos. It cannot be fully eliminated — mitigate with forced camera capture + liveness (not file upload), per-collection/IP rate limits, owner moderation, and claim accountability. For event photos this is usually acceptable, but it is your risk call.
+  </div>
+
+  <!-- PARTY MODE -->
+  <h2 id="s3c"><span class="n" style="font-variant-numeric:tabular-nums">3c</span> Party / event mode <span class="tag decided">Added</span></h2>
+  <p class="lede">A collection is either <b>private</b> (one owner uploads) or <b>event</b> (crowd-sourced). In event mode the host shares a link + a short join code (+ QR), and <b>anyone who joins can upload photos into the shared pool</b> — but visibility is still per-face: you upload a selfie and see only the shots you are in.</p>
+  <div class="flow-row">
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">1</div><h4>Host opens event</h4><p>Event link + short join code + QR for parties. <code>mode = event</code>.</p></div>
+    <div class="step dp"><div class="num" style="font-variant-numeric:tabular-nums">2</div><h4>Everyone contributes</h4><p>Any joined participant uploads event photos into one pool; each image records <code>uploaded_by</code> for attribution + moderation.</p></div>
+    <div class="step dp"><div class="num" style="font-variant-numeric:tabular-nums">3</div><h4>Same pipeline</h4><p>All contributions pool and run the same detect + embed flow across the whole event.</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">4</div><h4>Per-face visibility</h4><p>Each participant's selfie → scoped match → sees only their own photos. Host can optionally see all. Claim-later to persist.</p></div>
+  </div>
+  <div class="card muted" style="font-size:13.5px">
+    <b class="b-orange">Event-mode specifics:</b> quota is two-layered — per-participant velocity (§12) <b>plus</b> a host-set per-event byte/photo budget, so a public code can't be used to dump unlimited data. <b>Moderation becomes a real requirement</b> (not a nicety): host gets remove-photo, remove-participant, and an optional approve-before-visible mode, because crowd uploads carry NSFW/abuse risk. Joining = consent to be matched; people photographed who never join remain the same inherent limitation, backstopped by per-face gating + host takedown.
+  </div>
+
+  <!-- COST -->
+  <h2 id="s04"><span class="n" style="font-variant-numeric:tabular-nums">04</span> Cost estimate <span class="tag decided">LOW selected</span></h2>
+  <div class="card" style="border-color:color-mix(in srgb,var(--green) 40%,transparent);background:color-mix(in srgb,var(--green) 6%,transparent);font-size:14px">
+    <b class="b-green">Build target: LOW (100 owners, 2.5&nbsp;TB).</b> Architect for HIGH so scaling to 1000 is adding hardware, not a rewrite. The €10 single-box estimate is withdrawn — it assumed 100&nbsp;GB total; the real target is <b>25–50&nbsp;GB/owner</b>.
+  </div>
+  <div class="grid g3">
+    <div class="stat" style="border-color:var(--green);box-shadow:0 0 0 1px color-mix(in srgb,var(--green) 30%,transparent)"><div class="lbl b-green">▸ LOW · 100 × 25 GB = 2.5 TB</div><div class="big b-green">~$95–110<span style="font-size:14px">/mo</span></div><div class="note">R2 ~$38 + one 32&nbsp;GB dedicated box ~€50. ~2M vectors fit in RAM. Backlog: a few CPU-hours, $0 extra. <b>This is the build.</b></div></div>
+    <div class="stat" style="opacity:.6"><div class="lbl">MID · ~500 × 35 GB ≈ 17.5 TB</div><div class="big b-yellow">~$400<span style="font-size:14px">/mo</span></div><div class="note">Later, if it grows.</div></div>
+    <div class="stat" style="opacity:.6"><div class="lbl">HIGH · 1000 × 50 GB = 50 TB</div><div class="big b-orange">~$1,000–1,100<span style="font-size:14px">/mo</span></div><div class="note">Future plan: R2 ~$750 + 256&nbsp;GB vector box + one-time GPU batch.</div></div>
+  </div>
+  <div class="card muted" style="font-size:13.5px;margin-top:0">
+    Assumptions: ~4&nbsp;MB/photo, ~3 faces/photo, R2 $0.015/GB/mo zero-egress, CPU embed ~0.25&nbsp;s/img/core. Still cheaper than a managed face API (per-image on millions + S3 egress), but 50&nbsp;TB of storage costs what it costs.
+  </div>
+  <h4 style="margin:22px 0 2px">Start cheap, split as load arrives</h4>
+  <p class="lede">We don't stand up the full rig on day one. The three concerns scale independently, so cost is added only when load demands it.</p>
+  <div class="grid g3">
+    <div class="stat" style="border-color:color-mix(in srgb,var(--green) 40%,transparent)"><div class="lbl b-green">Stage 0 · launch</div><div class="big b-green" style="font-size:19px">~$15–40<span style="font-size:13px">/mo</span></div><div class="note">One modest box: serving + on-pod Postgres + <b>throttled</b> processing. + R2 storage. Viable because of the progress bar below.</div></div>
+    <div class="stat"><div class="lbl b-blue">Stage 1 · traction</div><div class="big b-blue" style="font-size:19px">~$80–120<span style="font-size:13px">/mo</span></div><div class="note">Split: €10 serving box + managed/bigger DB + <b>on-demand burst</b> workers for processing.</div></div>
+    <div class="stat"><div class="lbl b-orange">Stage 2 · scale</div><div class="big b-orange" style="font-size:19px">~$1k<span style="font-size:13px">/mo</span></div><div class="note">Dedicated vector store + GPU burst + R2 cold tiering, at 50&nbsp;TB.</div></div>
+  </div>
+  <div class="grid g3" style="margin-top:4px">
+    <div class="card"><h4 style="margin:0 0 4px">Throttle + progress bar</h4><p class="muted" style="font-size:13px;margin:0">Queue-driven, so we rate-limit the consumer to fit a small box instead of buying a big one. Known queue depth → live "ingesting 42%, ~15&nbsp;min left" to host + guests. Cost lever <i>and</i> a feature.</p></div>
+    <div class="card"><h4 style="margin:0 0 4px">On-demand compute</h4><p class="muted" style="font-size:13px;margin:0">Embedding is bursty — scale-to-zero workers start on queue depth &gt; 0, stop when drained (fly.io / Hetzner hourly / Runpod GPU). Drop-in later; the queue boundary is already there.</p></div>
+    <div class="card"><h4 style="margin:0 0 4px">Hot → cold tiering</h4><p class="muted" style="font-size:13px;margin:0">Old events → R2 Infrequent Access (~$0.01/GB). Dormant collections' vectors archived out of the hot index, rebuilt on reactivation. Keeps storage and the always-on DB light.</p></div>
+  </div>
+
+  <!-- CAPACITY -->
+  <h2 id="s05"><span class="n" style="font-variant-numeric:tabular-nums">05</span> Capacity at 2.5–50 TB</h2>
+  <p class="lede">Serving stays cheap (R2/CDN serves bytes; matching is collection-scoped so no query scans the whole corpus). The binding constraints are <b>vector-index RAM</b> and the <b>one-time backlog</b>, not request throughput.</p>
+  <div class="grid g3">
+    <div class="stat"><div class="lbl">Owners / viewers</div><div class="big b-blue">100–1k</div><div class="note">Owners hold the collections; viewers are ~2&nbsp;KB each, searched collection-scoped.</div></div>
+    <div class="stat"><div class="lbl">Vector-index RAM</div><div class="big b-orange">the ceiling</div><div class="note">~2M vectors fit 32&nbsp;GB; ~37M needs ~150–220&nbsp;GB or a dedicated/quantized store. This is the single vs multi-box fork.</div></div>
+    <div class="stat"><div class="lbl">One-time backlog</div><div class="big b-yellow">hrs → GPU-days</div><div class="note">Low tier: CPU over hours. High tier: a rented GPU batch (1–5 GPU-days).</div></div>
+  </div>
+  <div class="card muted" style="font-size:14px;margin-top:14px">
+    <b class="b-green">Collection-scoped search</b> is what keeps it fast: every viewer's NN query hits only one owner's slice, so even tens of millions of total vectors never land in a single query. Plan around total photo/vector count and the backlog, and pin the tier (§04) because it decides the architecture.
+  </div>
+
+  <!-- PRICING -->
+  <h2 id="s5b"><span class="n" style="font-variant-numeric:tabular-nums">5b</span> Pricing, MRR &amp; breakeven</h2>
+  <p class="lede"><b>Hosts pay, guests are free.</b> Every guest who finds their photos is exposed to the product and becomes a potential host — the viral loop. Payment stack reuses ours: Dodo + Resend + PostHog.</p>
+  <div class="grid g2" style="grid-template-columns:1fr 1fr 1fr 1fr">
+    <div class="stat"><div class="lbl">Free</div><div class="big" style="font-size:20px;font-variant-numeric:tabular-nums">$0</div><div class="note">1 event, 2&nbsp;GB, 30-day, branded. Funnel.</div></div>
+    <div class="stat" style="border-color:color-mix(in srgb,var(--blue) 40%,transparent)"><div class="lbl b-blue">Starter</div><div class="big b-blue" style="font-size:20px">$19<span style="font-size:13px">/mo</span></div><div class="note">or $29/event. 25&nbsp;GB, party mode, 1-yr, unbranded host gallery.</div></div>
+    <div class="stat" style="border-color:color-mix(in srgb,var(--green) 40%,transparent)"><div class="lbl b-green">Pro</div><div class="big b-green" style="font-size:20px">$49<span style="font-size:13px">/mo</span></div><div class="note">100&nbsp;GB, multi-event, downloads, priority, subdomain.</div></div>
+    <div class="stat"><div class="lbl b-purple">Studio</div><div class="big b-purple" style="font-size:20px">$129<span style="font-size:13px">/mo</span></div><div class="note">500&nbsp;GB, white-label, team, API.</div></div>
+  </div>
+  <div class="card" style="border-color:color-mix(in srgb,var(--blue) 30%,transparent);background:color-mix(in srgb,var(--blue) 5%,transparent);font-size:13px">
+    <b class="b-blue">What &#8220;branded&#8221; means (the loop needs it).</b> The guest-facing result page always carries a light &#8220;find your photos &#8212; powered by [brand]&#8221; badge and a <b>&#8220;Host your own event&#8221;</b> CTA &#8212; the viral acquisition surface, kept on every paid tier. <b>Unbranded</b> / <b>white-label</b> removes host-facing gallery chrome and adds a custom domain; it does <b>not</b> strip the guest-page badge except on Studio white-label. Otherwise a paying host would pay to switch off the loop the product depends on (PRD §13-14).
+  </div>
+  <div class="grid g3" style="margin-top:4px">
+    <div class="stat"><div class="lbl">Breakeven (infra)</div><div class="big b-green">~4 hosts</div><div class="note">~$130/mo opex ÷ ~$38 blended ARPU. Guests free + hosts pay = servers pay for themselves at a handful of hosts.</div></div>
+    <div class="stat"><div class="lbl">Predicted MRR · LOW ceiling</div><div class="big b-blue">~$1.9k</div><div class="note">Base case: 100 owners, 50% paid × ~$38. Conservative ~$1.1k; full-paid ~$3.8k.</div></div>
+    <div class="stat"><div class="lbl">Gross margin</div><div class="big b-green">~90–95%</div><div class="note">~$1 infra/owner. At HIGH tier later: ~$19k MRR vs ~$1k infra.</div></div>
+  </div>
+  <div class="card muted" style="font-size:13px;margin-top:0">
+    <b class="b-green">Generous storage + retention, by design.</b> Each plan includes 1–2 years retention; after that we <b>never surprise-delete</b> — photos go to cold storage and the host keeps them for a small topup (30-day grace + export first). Extra storage ~<b>$3/mo per 100&nbsp;GB</b> (~50–70% margin); long-term archive ~<b>$1/mo per 100&nbsp;GB</b> on cold. "1 year free, then a dollar a month to keep your event forever" — cheap for the host, still profitable because cold R2 is ~$0.01/GB.
+  </div>
+  <div class="card" style="border-color:color-mix(in srgb,var(--yellow) 35%,transparent);background:color-mix(in srgb,var(--yellow) 5%,transparent);font-size:13px">
+    <b class="b-yellow">Honest caveats:</b> 30–50% conversion and ~$38 ARPU are <b>assumptions, not measured</b> — real numbers come from launch. Breakeven here is operational (infra + tooling); it excludes our build/dev time and any marketing/CAC, so "~4 hosts" means the servers pay for themselves, not that the business is profitable after acquisition cost. Pressure-test pricing vs Waldo Photos / PhotoDay / POW before launch. The ~$38 blended ARPU still needs recomputing from the real tier mix (it sits above the $19/$29 casual price points), and GTM (PRD §14) adds real CAC &#8212; referral rewards, SEO content, a data report &#8212; which this infra breakeven excludes.
+  </div>
+
+  <!-- LIMITS + RETENTION -->
+  <h2 id="s06"><span class="n" style="font-variant-numeric:tabular-nums">06</span> Limits &amp; retention <span class="tag decided">Proposed</span></h2>
+  <div class="grid g2">
+    <div class="card">
+      <h4 style="margin:0 0 4px">Per-user limits</h4>
+      <ul class="clean" style="font-size:14px">
+        <li><b>Upload:</b> max ~25&nbsp;MB/image; jpeg/png/webp/heic only; max images/user/day; rate-limit presigned-URL minting (N/min).</li>
+        <li><b>Enrol:</b> one reference embedding; re-enrol allowed but rate-limited (~3/day) — each triggers a re-match job.</li>
+        <li><b>Serving:</b> short presigned-GET expiry (~5&nbsp;min); rate-limit match/search per session.</li>
+        <li><b>Quota:</b> optional per-user storage cap if users (not just the owner) upload.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 4px">Retention <span class="muted" style="font-weight:400;font-size:13px">(biometric posture)</span></h4>
+      <ul class="clean" style="font-size:14px">
+        <li><b>Consent at enrol:</b> explicit opt-in + notice before the selfie; store timestamp + version.</li>
+        <li><b>Raw selfie:</b> embed it, then discard the image immediately — keep only the vector.</li>
+        <li><b>Embeddings:</b> kept while account / photo is live; cascade-delete on photo removal.</li>
+        <li><b>Delete-my-data:</b> one action wipes user row + reference embedding + match rows within X days.</li>
+        <li><b>Auto-purge</b> inactive accounts after 12–24 months. Encrypt at rest; audit consent + deletion.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- STACK / MODEL -->
+  <h2 id="s07"><span class="n" style="font-variant-numeric:tabular-nums">07</span> Stack decisions</h2>
+  <div class="grid g3">
+    <div class="stat"><div class="lbl">Storage</div><div class="big b-orange" style="font-size:20px">Cloudflare R2</div><div class="note">S3-compatible, zero egress, CDN-native. Not blobasaur (wrong tool for large public blobs), not S3 (egress bleed).</div></div>
+    <div class="stat"><div class="lbl">Face recognition</div><div class="big b-green" style="font-size:20px">InsightFace</div><div class="note">SCRFD detect + ArcFace 512-d embeddings, self-hosted. Threshold ~0.4–0.5, tuned on a real sample. Bias conservative.</div></div>
+    <div class="stat"><div class="lbl">Vector store</div><div class="big b-purple" style="font-size:20px">Postgres + pgvector</div><div class="note">HNSW cosine index. The <code>viewer_matches</code> table <i>is</i> the ACL.</div></div>
+  </div>
+
+  <!-- TECH STACK -->
+  <h2 id="s08"><span class="n" style="font-variant-numeric:tabular-nums">08</span> Tech stack <span class="tag decided">Go backend</span></h2>
+  <p class="lede">Go owns the thin control plane and the face pipeline. The only thing in the request path is the API, and it is deliberately small.</p>
+  <div class="grid g2">
+    <div class="stat"><div class="lbl">API / control plane</div><div class="big b-blue" style="font-size:19px">Go · chi/echo</div><div class="note">Login, presigned-URL minting, gallery/ACL endpoints, queue consumer. JWT sessions gate every route.</div></div>
+    <div class="stat"><div class="lbl">R2 access</div><div class="big b-orange" style="font-size:19px">aws-sdk-go-v2</div><div class="note">S3 client pointed at R2; presigned PUT/GET via the presign client. R2 is S3-compatible.</div></div>
+    <div class="stat"><div class="lbl">Database</div><div class="big b-purple" style="font-size:19px">pgx · pgvector</div><div class="note"><code>sqlc</code> typed queries, <code>goose</code> migrations. HNSW cosine index on embeddings.</div></div>
+    <div class="stat"><div class="lbl">Job queue</div><div class="big b-green" style="font-size:19px">river (pg)</div><div class="note">Postgres-backed Go queue for v1 (no extra moving part); Cloudflare Queues as the event-driven alternative.</div></div>
+    <div class="stat"><div class="lbl">Thumbnails</div><div class="big b-green" style="font-size:19px">govips</div><div class="note">libvips WebP at scale, EXIF-orientation aware. <code>imaging</code> is the pure-Go fallback.</div></div>
+    <div class="stat"><div class="lbl">Frontend</div><div class="big b-blue" style="font-size:19px">React + Vite + TS</div><div class="note">Webcam selfie capture, lazy thumbnail grid, full-res viewer.</div></div>
+  </div>
+  <div class="card" style="font-size:13.5px;margin-top:14px;border-color:color-mix(in srgb,var(--green) 35%,transparent);background:color-mix(in srgb,var(--green) 5%,transparent)">
+    <b class="b-green">Database: Supabase vs on-pod Postgres.</b> Vector search is identical (pgvector either way). <b>Recommend starting on Supabase for v1</b> — managed pgvector <i>plus</i> built-in Auth with <b>anonymous→permanent account conversion</b> (maps exactly onto our anonymous-viewer→claim flow) <i>plus</i> RLS for the ACL. It deletes a chunk of auth code we'd otherwise write. Cost climbs with vector RAM (~$60–110/mo at LOW with a compute add-on); at HIGH we move the index to a dedicated box / Qdrant. Keep it behind an interface (cheap, it's pgvector both sides). On-pod Postgres is the lower-bill, more-ops alternative if we'd rather trade dev time for cost from day one.
+  </div>
+  <div class="card muted" style="font-size:14px;margin-top:14px">
+    <b class="b-green">Face recognition — decided in P0.</b> <b>v1 recommended:</b> a thin <b>Python InsightFace sidecar</b> (onnxruntime) the Go worker calls over local gRPC/HTTP — fastest path to known-good accuracy, since the models and pre/post-processing are battle-tested in Python, and accuracy is a privacy control here. <b>Consolidation path:</b> <code>onnxruntime_go</code> loading the same SCRFD + ArcFace ONNX models to collapse to one language once P0 locks accuracy (more glue, so not the v1 default).
+  </div>
+
+  <!-- DESIGN -->
+  <h2 id="s8b"><span class="n" style="font-variant-numeric:tabular-nums">8b</span> Design &amp; components <span class="tag decided">Borrow, don't build</span></h2>
+  <p class="lede">The UI is solved problems. We assemble free, well-maintained libraries on a shadcn/ui base rather than hand-rolling.</p>
+  <div class="grid g3">
+    <div class="stat"><div class="lbl">Component base</div><div class="big b-blue" style="font-size:18px">shadcn/ui</div><div class="note">Radix + Tailwind, MIT, copy-in. Dialogs, forms, toasts. <code>lucide</code> icons, <code>tweakcn</code> theming.</div></div>
+    <div class="stat"><div class="lbl">Huge uploads</div><div class="big b-orange" style="font-size:18px">Uppy + aws-s3</div><div class="note">Multipart + resumable straight to R2 presigned endpoints. Pause/resume/retry for 25–50&nbsp;GB over flaky links. Never hand-write this.</div></div>
+    <div class="stat"><div class="lbl">Selfie capture</div><div class="big b-green" style="font-size:18px">react-webcam</div><div class="note">In-browser camera + basic liveness — also the anti-impersonation mitigation (camera, not file upload).</div></div>
+    <div class="stat"><div class="lbl">Photo grid + viewer</div><div class="big b-purple" style="font-size:18px">react-photo-album</div><div class="note">Justified/masonry lazy grid + <code>yet-another-react-lightbox</code> for full-res on click.</div></div>
+    <div class="stat"><div class="lbl">Forms</div><div class="big b-blue" style="font-size:18px">rhf + zod</div><div class="note">Consent form, claim-account, event settings — validated.</div></div>
+    <div class="stat"><div class="lbl">Build / host</div><div class="big b-green" style="font-size:18px">Vite · CF Pages</div><div class="note">React + TS + Tailwind + shadcn, on Cloudflare Pages (free, same edge as R2).</div></div>
+  </div>
+  <div class="card muted" style="font-size:13.5px;margin-top:0">
+    <b>Landing page:</b> hero ("Find your photos from any event, instantly") + create-event CTA → how-it-works in 3 steps (host shares link/QR → upload a selfie → see the photos you're in) → party-mode highlight → privacy/consent panel (what we store, raw selfies discarded, delete-my-data) → footer. Static, fast, SEO-friendly, no auth to view. Optional hero flourish from Magic UI / Aceternity, used sparingly. <b>Scope:</b> the landing page is in v1 (P3) as our SEO surface; comparison/alternatives SEO pages and a citable aggregate-stats data report (aggregate only, no PII &#8212; per §06) are P4+ link-building fast-follows (PRD §14).
+  </div>
+
+  <!-- SKILLS -->
+  <h2 id="s09"><span class="n" style="font-variant-numeric:tabular-nums">09</span> Skills per phase</h2>
+  <p class="lede">The skill each step loads, per our LLD-enforcement rule.</p>
+  <div class="grid g2">
+    <div class="card">
+      <ul class="clean" style="font-size:14px">
+        <li><b>TRD / architecture:</b> <code>prd-trd-architect</code>, <code>lld-design</code> before each feature.</li>
+        <li><b>P0 spike:</b> <code>spike</code>, <code>go-engineering</code> for the harness.</li>
+        <li><b>Go backend (P1–P4):</b> <code>go-engineering</code>, <code>concise-why-comments</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <ul class="clean" style="font-size:14px">
+        <li><b>Postgres + pgvector tests:</b> <code>mock-db</code> (Testcontainers portion, via testcontainers-go).</li>
+        <li><b>Frontend:</b> <code>frontend-testing</code>, <code>property-testing</code> (Vitest/fast-check).</li>
+        <li><b>Formal:</b> <code>formal-testing</code> (FizzBee). <b>Wiring:</b> <code>betterapp-testing</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card muted" style="font-size:13.5px;margin-top:0">
+    <b class="b-yellow">Honest mapping:</b> the Vitest-based skills (<code>property-testing</code>, <code>frontend-testing</code>, <code>vitest-unit</code>) are for the TypeScript frontend. The Go backend uses <code>go-engineering</code> for unit tests, Go-native property testing (<code>rapid</code>), and <code>testcontainers-go</code> for integration. We do not run fast-check against Go.
+  </div>
+
+  <!-- TEST STRATEGY -->
+  <h2 id="s10"><span class="n" style="font-variant-numeric:tabular-nums">10</span> Test strategy</h2>
+  <div class="card" style="border-color:color-mix(in srgb,var(--red) 35%,transparent);background:color-mix(in srgb,var(--red) 5%,transparent)">
+    <b class="b-red">The invariant tested at every layer:</b> a user is only ever served object keys that appear in their own <code>viewer_matches</code> rows. Violating it shows a stranger someone's private photos — the core privacy failure, so it gets unit + property + integration + E2E + formal coverage.
+  </div>
+  <div class="fig">
+    <svg viewBox="0 0 760 300" role="img" aria-label="Test pyramid">
+      <!-- pyramid layers -->
+      <polygon points="330,30 430,30 470,90 290,90" fill="#0f151c" stroke="#b17dff" stroke-width="1.5"/>
+      <text x="380" y="66" text-anchor="middle" fill="#b17dff" font-size="13" font-weight="700">Formal · FizzBee</text>
+      <polygon points="290,96 470,96 510,156 250,156" fill="#0f151c" stroke="#45c777" stroke-width="1.5"/>
+      <text x="380" y="132" text-anchor="middle" fill="#45c777" font-size="13" font-weight="700">E2E · Playwright</text>
+      <polygon points="250,162 510,162 550,222 210,222" style="fill:var(--panel2);stroke:var(--orange)" stroke-width="1.5"/>
+      <text x="380" y="198" text-anchor="middle" style="fill:var(--orange)" font-size="13" font-weight="700">Integration · testcontainers-go</text>
+      <polygon points="210,228 550,228 590,288 170,288" fill="#0f151c" stroke="#5aa2ff" stroke-width="1.5"/>
+      <text x="380" y="256" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">Unit + Property · testify / rapid</text>
+      <!-- side labels -->
+      <text x="610" y="62" fill="#93a1b0" font-size="11" font-family="monospace">prove safety + liveness</text>
+      <text x="610" y="128" fill="#93a1b0" font-size="11" font-family="monospace">login → enrol → my photos</text>
+      <text x="610" y="194" fill="#93a1b0" font-size="11" font-family="monospace">NN search · cascade delete</text>
+      <text x="610" y="260" fill="#93a1b0" font-size="11" font-family="monospace">ACL · dedupe · limits</text>
+    </svg>
+    <p class="cap">Fig 3 — The pyramid. FizzBee proves the invariants; those same invariants become the property-test oracles below it.</p>
+  </div>
+  <div class="grid g2">
+    <div class="card">
+      <h4 style="margin:0 0 4px">Unit <span class="muted" style="font-weight:400;font-size:13px">Go · testify</span></h4>
+      <ul class="clean" style="font-size:13.5px">
+        <li>Presigned PUT scoped to one key, right expiry, rejects oversize / wrong-MIME.</li>
+        <li>ACL query can only return keys joined through the caller's match rows.</li>
+        <li>Threshold boundary; borderline → confirm. Dedupe faces → one image.</li>
+        <li>Rate limiters never exceed cap. EXIF-aware thumbnail sizing. JWT rejection.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 4px">Property <span class="muted" style="font-weight:400;font-size:13px">Go · rapid</span></h4>
+      <ul class="clean" style="font-size:13.5px">
+        <li>Rendered image set is exactly the dedup'd matched set, never a superset (the ACL invariant).</li>
+        <li>Rate limiter admits ≤ N per window for any arrival pattern.</li>
+        <li>Any detected face → a 512-d, L2-normalised vector.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 4px">Integration <span class="muted" style="font-weight:400;font-size:13px">testcontainers-go + pgvector</span></h4>
+      <ul class="clean" style="font-size:13.5px">
+        <li>NN search returns known faces above threshold, excludes a stranger selfie.</li>
+        <li>Cascade delete wipes faces + embeddings + match rows (photo and user).</li>
+        <li>Queue: at-least-once, idempotent, dead-letter, resume after crash.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 4px">E2E + Formal <span class="muted" style="font-weight:400;font-size:13px">Playwright · FizzBee</span></h4>
+      <ul class="clean" style="font-size:13.5px">
+        <li>Login → enrol → only my photos; thumbs first, full-res on click.</li>
+        <li>Guessed/pasted object URL fails; non-matched user sees nothing.</li>
+        <li>FizzBee: no user served a non-matched image; deleted data never resurfaces; every upload eventually processed or dead-lettered.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card muted" style="font-size:13.5px">
+    <b>CI:</b> unit + property + go-vet + golangci-lint on every PR; integration (Testcontainers) and E2E on the merge gate. Dev raises PRs, never self-merges.
+  </div>
+
+  <!-- PHASES -->
+  <h2 id="s11"><span class="n" style="font-variant-numeric:tabular-nums">11</span> Phased delivery</h2>
+  <div class="fig">
+    <svg viewBox="0 0 880 140" role="img" aria-label="Phase timeline">
+      <line x1="40" y1="46" x2="840" y2="46" stroke="#243040" stroke-width="2"/>
+      <!-- P0 -->
+      <circle cx="80" cy="46" r="9" fill="#e8c34a"/><text x="80" y="80" text-anchor="middle" fill="#e8c34a" font-size="13" font-weight="700">P0</text><text x="80" y="100" text-anchor="middle" fill="#93a1b0" font-size="11">Accuracy spike</text><text x="80" y="116" text-anchor="middle" fill="#5b6b7b" font-size="10">validate first</text>
+      <circle cx="232" cy="46" r="9" fill="#5aa2ff"/><text x="232" y="80" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">P1</text><text x="232" y="100" text-anchor="middle" fill="#93a1b0" font-size="11">Storage + ingest</text><text x="232" y="116" text-anchor="middle" fill="#5b6b7b" font-size="10">R2 + thumbnails</text>
+      <circle cx="384" cy="46" r="9" fill="#5aa2ff"/><text x="384" y="80" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">P2</text><text x="384" y="100" text-anchor="middle" fill="#93a1b0" font-size="11">Face pipeline</text><text x="384" y="116" text-anchor="middle" fill="#5b6b7b" font-size="10">embed + pgvector</text>
+      <circle cx="536" cy="46" r="9" fill="#5aa2ff"/><text x="536" y="80" text-anchor="middle" fill="#5aa2ff" font-size="13" font-weight="700">P3</text><text x="536" y="100" text-anchor="middle" fill="#93a1b0" font-size="11">Auth + match + gallery</text><text x="536" y="116" text-anchor="middle" fill="#5b6b7b" font-size="10">the product</text>
+      <circle cx="760" cy="46" r="9" fill="#45c777"/><text x="760" y="80" text-anchor="middle" fill="#45c777" font-size="13" font-weight="700">P4</text><text x="760" y="100" text-anchor="middle" fill="#93a1b0" font-size="11">Incremental + scale</text><text x="760" y="116" text-anchor="middle" fill="#5b6b7b" font-size="10">auto-match + tuning</text>
+    </svg>
+    <p class="cap">Fig 4 — P0 de-risks the whole project cheaply: run InsightFace on a real photo sample, measure accuracy, pick the threshold before building anything.</p>
+  </div>
+  <div class="card muted" style="font-size:13.5px">
+    <b class="b-green">Growth scope (per PRD §14).</b> The viral-loop surfaces &#8212; branded guest result page + &#8220;host your own event&#8221; CTA + the public landing page &#8212; land in <b>P3</b> (the surfaces guests see). A formal <b>referral-reward program</b>, comparison-SEO pages, and the aggregate <b>data report</b> are <b>P4+</b> fast-follows, switched on once the guest&#8594;host k-factor is measured. Paid acquisition stays last.
+  </div>
+
+  <!-- VELOCITY -->
+  <h2 id="s12"><span class="n" style="font-variant-numeric:tabular-nums">12</span> Upload velocity &amp; quota</h2>
+  <p class="lede">We are not in the byte path (browser&rarr;R2 direct), so data cannot be metered there. Enforce at mint time, cap at R2, reconcile against R2's real size. Never trust the client's declared size alone.</p>
+  <div class="flow-row">
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">1</div><h4>Reserve</h4><p>Mint endpoint checks rolling counters and <b>reserves</b> the declared size as a pending debit before issuing a URL. Concurrent requests can't each slip under the cap. Mint calls themselves rate-limited + account-age tier.</p></div>
+    <div class="step dp"><div class="num" style="font-variant-numeric:tabular-nums">2</div><h4>Cap at R2</h4><p><b>Presigned POST</b> with a <code>content-length-range</code> condition — R2 itself rejects any object outside the signed range. The hard per-file cap is enforced cryptographically, not on client trust.</p></div>
+    <div class="step"><div class="num" style="font-variant-numeric:tabular-nums">3</div><h4>Reconcile</h4><p>R2 object-created event carries the <b>real size</b>; the consumer trues-up the ledger, releases the reservation, expires minted-but-unused URLs. Disagreement = throttle signal.</p></div>
+  </div>
+  <div class="grid g2">
+    <div class="card">
+      <h4 style="margin:0 0 4px">Velocity windows</h4>
+      <ul class="clean" style="font-size:14px">
+        <li><b>Rolling windows together:</b> per-minute / hour / day / lifetime, on <b>both</b> bytes and object count (e.g. 50 files/min, 2&nbsp;GB/hr, 10&nbsp;GB/day, 50&nbsp;GB lifetime).</li>
+        <li><b>New-account ramp:</b> fresh accounts capped tightest, widening with age + good standing.</li>
+        <li><b>Concurrency cap:</b> max N in-flight reservations per user — no fan-out of thousands of parallel uploads.</li>
+        <li><b>Counters in Postgres</b> (token-bucket rows) for v1; Redis only if contention demands it.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 4px">Abuse controls</h4>
+      <ul class="clean" style="font-size:14px">
+        <li><b>Content-hash dedup:</b> reject identical re-uploads (also saves storage).</li>
+        <li><b>Magic-byte validation</b> in the worker: a disguised / non-decodable file is deleted and counts as a strike; repeated strikes throttle or ban.</li>
+        <li><b>Global cost alarm</b> on total bucket size — a runaway can't quietly bankrupt the bucket.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card muted" style="font-size:13.5px">
+    <b class="b-green">Net guarantee:</b> the client can never exceed a per-file size (R2 enforces), never exceed per-window byte/count velocity (reservation + reconcile), and new accounts are capped tightest. Tested at §10: limiters never exceed cap (unit + property, any arrival pattern), reservation release/expiry + reconcile-from-event (integration).
+  </div>
+
+  <!-- OPEN DECISIONS -->
+  <h2 id="s13"><span class="n" style="font-variant-numeric:tabular-nums">13</span> Decisions &amp; what's left</h2>
+  <div class="grid g3">
+    <div class="stat"><div class="lbl b-green">Resolved <span class="tag decided">Done</span></div><div class="note" style="margin-top:4px"><b>Scale.</b> Build for LOW (100 owners / 2.5&nbsp;TB), architect for HIGH.</div></div>
+    <div class="stat"><div class="lbl b-green">Defaulted <span class="tag decided">Done</span></div><div class="note" style="margin-top:4px"><b>Wrong-match tolerance.</b> Bias conservative — prefer a missed photo over a stranger's photo shown; one-tap "this is me" confirm on borderline. Relax after P0 numbers.</div></div>
+    <div class="stat"><div class="lbl">Still needed <span class="tag open">Input</span></div><div class="note" style="margin-top:4px"><b>A real photo sample</b> (~500–1000 event photos + a few known faces/selfies) so P0 measures accuracy on your actual data, not a benchmark.</div></div>
+    <div class="stat"><div class="lbl">Open · ICP <span class="tag open">Hypothesis</span></div><div class="note" style="margin-top:4px"><b>Casual host is the lead bet, not decided</b> (PRD §13). Validate demand before committing; photographer / organizer are live alternatives.</div></div>
+    <div class="stat"><div class="lbl">Open · Referral <span class="tag open">P4+</span></div><div class="note" style="margin-top:4px">The <b>organic loop</b> (branded guest page + host CTA) ships in v1; a <b>formal referral-reward program</b> is a P4+ call pending k-factor.</div></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <b class="b-green">Build-ready.</b> Retention, scale, and threshold posture are all set. This can now become a tracked clawtask project with P0 (the accuracy spike) dispatched to dev first. Dev can start the spike harness on a public face dataset immediately; your photo sample makes the numbers real.
+  </div>
+
+  </div><!-- /tab-hld -->
+
+  <div class="tabpanel" id="tab-lld">
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--purple) 30%,transparent);background:color-mix(in srgb,var(--purple) 5%,transparent);font-size:13.5px">
+      <b class="b-purple">Low-Level Design.</b> The HLD says <i>what</i> to build and why; the LLD says <i>exactly how</i>, in enough detail that writing code is transcription, not invention: package layout, every interface and signature, the call order per flow, error-to-sentinel mapping, and a concrete test list. Built per the <code>lld-design</code> house standard. <b>This is the index only</b> — sections are filled in and approved one at a time before any code is written. Each stub below carries its one-line scope and the skill it loads.
+    </div>
+
+    <!-- LLD INDEX -->
+    <nav class="toc">
+      <div class="tl">LLD Index</div>
+      <ol>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Foundations</li>
+        <li><a href="#l01">Scope, conventions &amp; relation to HLD</a></li>
+        <li><a href="#l02">Module / package layout</a></li>
+        <li><a href="#l03">Core domain types, interfaces &amp; errors</a></li>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Flows — call order</li>
+        <li><a href="#l04">Upload intent &rarr; presigned PUT</a></li>
+        <li><a href="#l05">Ingest &amp; process pipeline</a></li>
+        <li><a href="#l06">Selfie enrol &rarr; NN match</a></li>
+        <li><a href="#l07">Serve gallery (ACL &rarr; presigned GET)</a></li>
+        <li><a href="#l08">Share &amp; claim-later</a></li>
+        <li><a href="#l09">Party / event mode</a></li>
+        <li><a href="#l10">Velocity &amp; quota enforcement</a></li>
+        <li><a href="#l11">Delete-my-data &amp; retention</a></li>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Adapters</li>
+        <li><a href="#l12">Object store · R2 (presign, errors)</a></li>
+        <li><a href="#l13">Postgres + pgvector</a></li>
+        <li><a href="#l14">Face engine sidecar</a></li>
+        <li><a href="#l15">Job queue · river</a></li>
+        <li><a href="#l16">Thumbnailer · govips</a></li>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Surfaces &amp; cross-cutting</li>
+        <li><a href="#l17">Auth &amp; sessions</a></li>
+        <li><a href="#l18">HTTP API surface</a></li>
+        <li><a href="#l19">Config &amp; secrets</a></li>
+        <li><a href="#l20">Frontend module map</a></li>
+        <li><a href="#l21">CI / automation surface</a></li>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Quality &amp; open items</li>
+        <li><a href="#l22">Test list per package</a></li>
+        <li><a href="#l23">Observability &amp; ops</a></li>
+        <li><a href="#l24">Open questions &amp; decisions</a></li>
+        <li class="sub" style="list-style:none;margin-left:-20px;color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase">Commerce &amp; integrations</li>
+        <li><a href="#l25">Billing, email &amp; analytics</a></li>
+      </ol>
+    </nav>
+
+    <p class="lede" style="max-width:62ch;margin-top:18px">Status legend: <span class="tag open">Pending</span> not yet written &nbsp; <span class="tag decided">Drafted</span> written, awaiting review &nbsp; each section is detailed, posted, and approved before the next, so the harness is right before code starts.</p>
+
+    <!-- ===== FOUNDATIONS ===== -->
+    <h2 id="l01"><span class="n">L1</span> Scope, conventions &amp; relation to HLD <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">What this LLD covers and defers, the vocabulary it inherits from the HLD/PRD (one term per concept), naming and error conventions, and how each flow traces back to an HLD section. <span class="mono muted" style="font-size:12px">skill: <code>lld-design</code></span></p>
+
+    <h2 id="l02"><span class="n">L2</span> Module / package layout <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The repo tree and dependency direction as DDD/onion modules (core depends on nothing; adapters depend inward), so each piece is loosely coupled and extractable. Names the Go packages and the FE app boundary. <span class="mono muted" style="font-size:12px">skill: <code>lld-design</code>, <code>go-engineering</code></span></p>
+
+    <h2 id="l03"><span class="n">L3</span> Core domain types, interfaces &amp; errors <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Every struct (Collection, Image, Face, Viewer, Match, User, Event/participant, Reservation, Consent) with exact fields; the small consumer-side interfaces (Store, BlobStore, FaceEngine, Queue, Thumbnailer, Clock, IDGen); and the sentinel errors. The nouns of the HLD become types here. <span class="mono muted" style="font-size:12px">skill: <code>lld-design</code>, <code>go-engineering</code></span></p>
+
+    <!-- ===== FLOWS ===== -->
+    <h2 id="l04"><span class="n">L4</span> Upload intent &rarr; presigned PUT <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Signature + call order for the mint flow: authorise &rarr; generate key &rarr; write pending row (the mapping) &rarr; mint scoped PUT. Maps HLD §02 steps 1-2 and §3e. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l05"><span class="n">L5</span> Ingest &amp; process pipeline <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Object-created event &rarr; reverse-lookup &rarr; true-up size &rarr; thumbnail &rarr; detect &rarr; embed &rarr; write faces &rarr; bump progress. Idempotency, retry, dead-letter. Maps HLD §02, §3e steps 6-8. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l06"><span class="n">L6</span> Selfie enrol &rarr; NN match <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Camera capture &rarr; embed &rarr; collection-scoped NN search &rarr; threshold/borderline handling &rarr; write <code>viewer_matches</code> &rarr; discard raw selfie. Per-collection/IP selfie-attempt rate-limit (impersonation mitigation). Maps HLD §3b step 3, §07 threshold, §03 caveats. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l07"><span class="n">L7</span> Serve gallery (ACL &rarr; presigned GET) <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">my-photos &rarr; ACL query (the gate) &rarr; resolve keys &rarr; batch-mint presigned GET for thumbs &rarr; full-res on click. The invariant: only matched rows become URLs. Maps HLD §03, §3e GET. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l08"><span class="n">L8</span> Share &amp; claim-later <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Anonymous signed-cookie session &rarr; consent &rarr; result capability token &rarr; optional email/password claim &rarr; migrate the anonymous match set onto a users row. Maps HLD §3b. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l09"><span class="n">L9</span> Party / event mode <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Event open (join code + QR) &rarr; any participant contributes with <code>uploaded_by</code> &rarr; same pipeline &rarr; per-face visibility &rarr; moderation (remove photo/participant, approve-first). Two-layer quota. Maps HLD §3c. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l10"><span class="n">L10</span> Velocity &amp; quota enforcement <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Reserve (pending debit) &rarr; cap at R2 via <code>content-length-range</code> &rarr; reconcile from the real event size. Rolling windows, new-account ramp, concurrency cap, token-bucket rows, content-hash dedup + magic-byte validation. Maps HLD §12 (incl. abuse controls). <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l11"><span class="n">L11</span> Delete-my-data &amp; retention <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">One action wipes user + reference embedding + match rows; cascade on photo removal; consent timestamp/version records; auto-purge inactive accounts; cold-tier handoff. Maps HLD §06, PRD §7 privacy. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <!-- ===== ADAPTERS ===== -->
+    <h2 id="l12"><span class="n">L12</span> Object store · R2 <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">aws-sdk-go-v2 against R2: the operation table (presign PUT/POST/GET, head, delete), the <code>content-length-range</code> POST policy, and the error mapping (403/404/throttle &rarr; sentinels). Maps HLD §08. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l13"><span class="n">L13</span> Postgres + pgvector <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Full schema (tables, FKs, cascade), the HNSW cosine index, sqlc typed queries incl. the scoped NN query, goose migrations, and the driver-error mapping. Maps HLD §07, §08. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code>, <code>mock-db</code></span></p>
+
+    <h2 id="l14"><span class="n">L14</span> Face engine sidecar <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The Python InsightFace sidecar contract over local gRPC/HTTP: detect+embed request/response shape, 512-d L2-normalised vectors, timeouts, and error mapping back into Go sentinels. Maps HLD §08 decided. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code>, <code>spike</code></span></p>
+
+    <h2 id="l15"><span class="n">L15</span> Job queue · river <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Job types (process-image, re-match, purge), args, retry/backoff policy, dead-letter, and the at-least-once + idempotent contract the consumer relies on. Maps HLD §08, §10 integration. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l16"><span class="n">L16</span> Thumbnailer · govips <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">libvips WebP pipeline: target sizes, EXIF-orientation handling, format gate (jpeg/png/webp/heic), and the pure-Go <code>imaging</code> fallback. Maps HLD §08, §06 limits. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <!-- ===== SURFACES ===== -->
+    <h2 id="l17"><span class="n">L17</span> Auth &amp; sessions <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The Supabase-vs-on-pod decision concretised: JWT/session shape, the anonymous&rarr;permanent conversion, and whether RLS or app-layer carries the ACL. Behind an interface either way. Maps HLD §08 DB note, §3b. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l18"><span class="n">L18</span> HTTP API surface <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The full chi/echo route table with method, path, auth requirement, request/response types, and status codes; the middleware chain (session, rate-limit, consent gate). The only thing in the byte-free request path. Maps HLD §08. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l19"><span class="n">L19</span> Config &amp; secrets <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Env vars, the Bitwarden items (R2 keys, DB URL, JWT secret) resolved at startup, and fail-closed startup validation. No secret ever reaches the client. Maps HLD §06 (encrypt at rest, audit); secrets handling is otherwise introduced here, not in the HLD. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l20"><span class="n">L20</span> Frontend module map <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">React + Vite + TS modules (selfie capture, Uppy resumable upload, photo-album grid + lightbox, consent/claim forms) and the typed API client contract each consumes. Design system lives on the Frontend tab. Maps HLD §8b. <span class="mono muted" style="font-size:12px">skill: <code>frontend-testing</code></span></p>
+
+    <h2 id="l21"><span class="n">L21</span> CI / automation surface <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The workflow steps per mode and the <code>if:</code> gate on each: unit + property + vet + golangci-lint on every PR; integration (testcontainers) and E2E on the merge gate. Dev raises PRs, never self-merges. Maps HLD §10 CI. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <!-- ===== QUALITY ===== -->
+    <h2 id="l22"><span class="n">L22</span> Test list per package <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Concrete test names per package mapped to the invariant &rarr; layer matrix (unit/property/integration/E2E/formal), anchored on the core ACL invariant: a user is only served keys in their own match rows. Maps HLD §10. <span class="mono muted" style="font-size:12px">skill: <code>betterapp-testing</code>, <code>formal-testing</code>, <code>property-testing</code></span></p>
+
+    <h2 id="l23"><span class="n">L23</span> Observability &amp; ops <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Ingest progress source (queue depth &rarr; "42%, ~15 min left"), metrics/logs, the global bucket-size cost alarm, and the throttle lever. Maps HLD §04 throttle, §12 cost alarm. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+    <h2 id="l24"><span class="n">L24</span> Open questions &amp; decisions <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">Everything still needing a call, each with a proposed default: Supabase vs on-pod for v1, sidecar vs onnxruntime_go timing, the real photo sample for P0, threshold after P0. Maps HLD §13. <span class="mono muted" style="font-size:12px">skill: <code>lld-design</code></span></p>
+
+    <!-- ===== COMMERCE ===== -->
+    <h2 id="l25"><span class="n">L25</span> Billing, email &amp; analytics <span class="tag open">Pending</span></h2>
+    <p class="lede" style="max-width:62ch">The subscription&rarr;entitlement flow and three adapter contracts the HLD names but the index had not covered: <b>Dodo Payments</b> (checkout + webhooks &rarr; plan, quota, and retention-window entitlement), <b>Resend</b> transactional email (share-link, "your photos are ready", claim-account), and <b>PostHog</b> funnel events. Each with its client interface, error mapping, and the plan&rarr;quota wiring into L10. Billing is v1 scope per HLD "In — v1 (P0-P3)". Maps HLD §5b, §06 retention. <span class="mono muted" style="font-size:12px">skill: <code>go-engineering</code></span></p>
+
+  </div><!-- /tab-lld -->
+
+  <div class="tabpanel" id="tab-harness">
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--green) 30%,transparent);background:color-mix(in srgb,var(--green) 5%,transparent);font-size:13.5px">
+      <b class="b-green">Harness &amp; invariants.</b> Set up <i>before</i> code so each LLD section is built test-first and autonomously: the <b>invariants are the spec</b>, the <b>harness proves them at every layer</b> (frontend, backend, sidecar, end-to-end), and CI is the ground truth the foreman checks, never a worker's self-report. An invariant is a property that must hold for <i>all</i> inputs and interleavings; a scenario is one concrete case that exercises it. We model statefully (FizzBee), assert for-all (property), and pin named cases (unit/integration/E2E) so a regression fails a test, not a user. Built to the <code>betterapp-testing</code> pyramid + <code>formal-testing</code> invariant-map house standard, mapped onto the Go backend + React/TS frontend.
+    </div>
+
+    <nav class="toc">
+      <div class="tl">Harness Index</div>
+      <ol>
+        <li><a href="#h1">The autonomy loop (how a section ships)</a></li>
+        <li><a href="#h2">Harness architecture by layer</a></li>
+        <li><a href="#h3">The seams &amp; fixtures that make it testable</a></li>
+        <li><a href="#h4">Invariant catalogue (the crown jewels)</a></li>
+        <li><a href="#h5">Invariant &rarr; layer &rarr; harness matrix</a></li>
+        <li><a href="#h6">Per-LLD-section invariant &amp; scenario map</a></li>
+        <li><a href="#h7">Coverage gates &amp; CI wiring</a></li>
+      </ol>
+    </nav>
+
+    <!-- ===== H1 AUTONOMY LOOP ===== -->
+    <h2 id="h1"><span class="n">H1</span> The autonomy loop</h2>
+    <p class="lede">How any LLD section goes from stub to merged without a human in the inner loop. The harness makes "done" mechanically checkable.</p>
+    <div class="flow-row">
+      <div class="step"><div class="num">1</div><h4>Model</h4><p>Where the section is stateful, a FizzBee <code>*.fizz</code> spec proves the invariant exhaustively. This is the <i>oracle</i>.</p></div>
+      <div class="step"><div class="num">2</div><h4>Red</h4><p>Write the failing tests first, each named for the invariant it guards (property + unit + integration), using the fixtures in H3.</p></div>
+      <div class="step"><div class="num">3</div><h4>Green</h4><p>Implement the section until every layer passes. Pure logic to unit+property; DB/R2 to integration vs real services.</p></div>
+      <div class="step"><div class="num">4</div><h4>Gate</h4><p>CI runs the pyramid: unit+property+vet+lint on every PR; integration+E2E+formal on the merge gate. Dev raises, never self-merges.</p></div>
+      <div class="step dp"><div class="num">5</div><h4>Verify</h4><p>Foreman confirms green against the CI API + coverage, not the worker's word. A red or missing gate is not done.</p></div>
+    </div>
+
+    <!-- ===== H2 LAYERS ===== -->
+    <h2 id="h2"><span class="n">H2</span> Harness architecture by layer</h2>
+    <p class="lede">The pyramid, mapped onto this stack. Layers 0-4 are the every-commit inner loop; 5-6 are the merge/nightly gate; L0 is a design activity whose proven invariants feed L2.</p>
+    <div class="htable" role="table" aria-label="Test pyramid layers">
+      <div class="htr hth"><span>Layer</span><span>Tool (BE / FE)</span><span>Env</span><span>When</span><span>What it covers</span></div>
+      <div class="htr"><span><b>0 Formal</b></span><span>FizzBee <code>*.fizz</code></span><span>CLI / playground</span><span>on spec change</span><span>Upload, serve/ACL, job, consent/retention, quota-ledger, event FSMs proven exhaustively</span></div>
+      <div class="htr"><span><b>1 Unit</b></span><span>Go testify / Vitest+RTL</span><span>go test / jsdom</span><span>every commit</span><span>Pure core: ACL query builder, scope, threshold/dedupe, rate-limiter math, presign scoping, reducers, Block builders</span></div>
+      <div class="htr"><span><b>2 Property</b></span><span>Go <code>rapid</code> / fast-check</span><span>go test / node</span><span>every commit</span><span>The L0 invariants "for all inputs" against the real code</span></div>
+      <div class="htr"><span><b>3 Component</b></span><span>Testing Library + user-event</span><span>jsdom</span><span>every commit</span><span>Selfie capture, consent sheet, upload, grid/lightbox, claim form; a11y structure (axe)</span></div>
+      <div class="htr"><span><b>4 Integration</b></span><span>testcontainers-go + pgvector / MSW</span><span>docker / node</span><span>every commit*</span><span>Adapters vs real Postgres+pgvector &amp; S3-API (MinIO); API client vs mocked network</span></div>
+      <div class="htr"><span><b>5 Integration (heavy)</b></span><span>testcontainers + real sidecar</span><span>docker</span><span>PR / nightly</span><span>Collection isolation, HNSW query plan, migrations, queue crash-resume, FaceEngine contract</span></div>
+      <div class="htr"><span><b>6 E2E</b></span><span>Playwright</span><span>browsers + seeded stack</span><span>PR / nightly</span><span>Guest + host happy paths, the ACL negative (pasted URL 403), full-page WCAG</span></div>
+    </div>
+    <p class="cap">*Lightweight integration (one pgvector container) runs every commit; the heavy row (sidecar, full stack) is the merge gate.</p>
+
+    <!-- ===== H3 SEAMS ===== -->
+    <h2 id="h3"><span class="n">H3</span> The seams &amp; fixtures that make it testable</h2>
+    <p class="lede">Autonomy hinges on this: the small consumer-side interfaces from LLD L3 let every invariant be exercised deterministically, with no network, no model, no wall clock. Fakes for speed in the inner loop; the real thing in integration.</p>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 6px">Interfaces (ports, from L3)</h4><ul class="clean" style="font-size:13px"><li><code>Store</code> — rows + the scoped NN query</li><li><code>BlobStore</code> — presign PUT/POST/GET, head, delete</li><li><code>FaceEngine</code> — detect + embed</li><li><code>Queue</code> — enqueue / consume / dead-letter</li><li><code>Thumbnailer</code> — bytes &rarr; WebP</li><li><code>PaymentGateway</code> — Dodo checkout + webhook verify</li><li><code>Mailer</code> — Resend sends</li><li><code>Analytics</code> — PostHog events</li><li><code>Clock</code>, <code>IDGen</code> — injected time + ids</li></ul></div>
+      <div class="card"><h4 style="margin:0 0 6px">Fakes (inner loop)</h4><ul class="clean" style="font-size:13px"><li><b>Deterministic FaceEngine</b>: fixture face &rarr; known 512-d vector, so matches are predictable and threshold/dedupe are exactly assertable</li><li><b>In-mem BlobStore</b>: records every presign (key, method, TTL, size-range) for scope assertions</li><li><b>Controllable Clock</b>: TTL expiry + rolling windows without sleeping</li><li><b>Seeded IDGen</b>: reproducible keys, collision tests</li></ul></div>
+    </div>
+    <div class="grid g3" style="margin-top:12px">
+      <div class="stat"><div class="lbl">Golden collection</div><div class="big b-purple" style="font-size:17px">known faces + selfies</div><div class="note">A labelled fixture set (who-is-in-which-photo ground truth) so precision/recall and the ACL are checkable end to end.</div></div>
+      <div class="stat"><div class="lbl">R2 stand-in</div><div class="big b-orange" style="font-size:17px">MinIO (S3 API)</div><div class="note">Real presigned PUT/POST/GET + <code>content-length-range</code> rejection, locally, in a container.</div></div>
+      <div class="stat"><div class="lbl">Email / webcam sinks</div><div class="big b-green" style="font-size:17px">mailpit · fake stream</div><div class="note">Resend caught by mailpit; <code>getUserMedia</code> faked with a fixture frame for selfie tests.</div></div>
+      <div class="stat"><div class="lbl">Billing fixture</div><div class="big b-blue" style="font-size:17px">signed webhook replay</div><div class="note">Fake <code>PaymentGateway</code> + a corpus of signed Dodo webhook events (create / renew / downgrade / cancel) to drive entitlement; PostHog events captured to an in-mem sink.</div></div>
+    </div>
+
+    <!-- ===== H4 INVARIANTS ===== -->
+    <h2 id="h4"><span class="n">H4</span> Invariant catalogue (the crown jewels)</h2>
+    <p class="lede" style="max-width:64ch">The properties that get 100% coverage, each validated at three levels: FizzBee (design) &rarr; property (for-all vs real code) &rarr; named unit/integration/E2E oracle. <span class="b-red">G1, G4, G6</span> are the ones that, if violated, are a real-world incident (a stranger's photos, a runaway bill, undeleted biometrics).</p>
+
+    <div class="card"><b class="b-red">G1 · ACL / least-privilege serving.</b> A viewer is only ever handed a URL for an object key in their own <code>viewer_matches</code> rows for that collection. No path mints a URL for a non-matched image; a non-matched photo's URL is never generated at all. <span class="mono muted" style="font-size:12px">formal: serve FSM safety · property: served set &sube; matched set, never a superset · integ: guessed/pasted key 403 · e2e: non-matched guest sees nothing</span></div>
+    <div class="card"><b>G2 · Capability-URL confinement.</b> Every presigned URL is scoped to exactly one key + one method with a baked-in short TTL; after expiry it is dead and cannot be widened or extended. <span class="mono muted" style="font-size:12px">unit: signature scope+expiry · property: never signs a key outside the caller's set · integ: expired URL rejected by store</span></div>
+    <div class="card"><b>G3 · Key-is-the-join, no orphans.</b> The server authors every key (client never chooses); the <code>images</code> row is written before the bytes exist; reverse-lookup by <code>r2_key</code> is unique; minted-but-unused keys reconcile and expire. <span class="mono muted" style="font-size:12px">formal: upload FSM · property: key uniqueness, no cross-user collision · integ: orphan reconciliation</span></div>
+    <div class="card"><b class="b-red">G4 · Quota, velocity &amp; abuse.</b> reserved + settled never exceeds a cap; reserve happens before mint (concurrent mints can't each slip under); reconcile trues-up from R2's real size; rolling windows admit at most N for any arrival pattern. The same bound governs <b>selfie / match attempts per collection + IP</b> (anti-harvesting, the impersonation mitigation): attempts beyond the window are refused. <span class="mono muted" style="font-size:12px">formal: ledger FSM · property: for-all arrival patterns, never over-admits (uploads <i>and</i> selfie attempts) · unit: boundary · integ: reconcile-from-event, reservation expiry, selfie-attempt throttle</span></div>
+    <div class="card"><b>G5 · Idempotent, at-least-once processing.</b> Reprocessing the same object-created event or retrying a job never duplicates faces/matches/counters; every accepted upload is eventually processed or dead-lettered (liveness); a crash mid-batch resumes. <span class="mono muted" style="font-size:12px">formal: job FSM safety+liveness · integ: duplicate event, crash-resume, dead-letter</span></div>
+    <div class="card"><b class="b-red">G6 · Consent-gated enrol + biometric retention.</b> No embedding is computed/stored without a recorded consent (timestamp+version) for that viewer+collection; the raw selfie is discarded immediately after embedding; delete-my-data / consent-withdrawal wipes the reference embedding + match rows within policy and they never resurface; photo removal cascade-deletes faces+embeddings+matches. <span class="mono muted" style="font-size:12px">formal: consent/retention lifecycle — "deleted biometric data never resurfaces" · integ: cascade delete, discard-after-embed · e2e: delete flow</span></div>
+    <div class="card"><b>G7 · Collection scoping (tenant isolation).</b> Every NN search, match write, and ACL query is filtered by <code>collection_id</code>; a face or match from collection A can never surface in collection B. <span class="mono muted" style="font-size:12px">property: scoped query never crosses collection · integ: two-collection isolation · formal: event-mode visibility</span></div>
+    <div class="card"><b>G8 · Match correctness + conservative bias.</b> NN returns only faces above threshold; borderline &rarr; one-tap confirmation before reveal; multiple matching faces in one image dedupe to one image; bias favours a false negative over a false positive. <span class="mono muted" style="font-size:12px">integ: known-face in, stranger out · unit: threshold boundary, dedupe · property: result is exactly the dedup'd set of images with a matched face</span></div>
+    <div class="card"><b>G9 · Event-mode contribution control.</b> Only joined participants (valid code) upload; every image records <code>uploaded_by</code>; both quota layers (per-participant velocity + host event budget) bind; moderation hides until approved in approve-first mode. <span class="mono muted" style="font-size:12px">formal: event visibility+moderation · integ: join-gate, two-layer quota, approve-first</span></div>
+    <div class="card"><b>G10 · No secret to client + fail-closed.</b> No R2/DB/JWT secret ever reaches the browser; startup validates all secrets present or refuses to boot; auth gates every non-public route; expired/invalid JWT rejected. <span class="mono muted" style="font-size:12px">unit: auth middleware · integ: fail-closed startup · e2e: unauthenticated &rarr; denied</span></div>
+    <div class="card"><b>G11 · Billing &rarr; entitlement consistency.</b> Plan, quota, and retention entitlement always reflect the latest processed Dodo webhook; webhook handling is replay-safe; downgrade/expiry enforces the lower quota; hot&rarr;cold transitions honour the plan. <span class="mono muted" style="font-size:12px">integ: webhook replay idempotency · property: entitlement = f(latest event)</span></div>
+    <div class="card"><b>G12 · No byte-proxy (data-plane isolation).</b> The spine of the security model: image bytes only ever move browser &harr; R2, never through our server. No API route accepts or returns a raw image body; the server handles only metadata, presigned grants, and ACL decisions. A handler that ever starts proxying bytes must fail this. <span class="mono muted" style="font-size:12px">unit: route-table assertion (no image/* body accepted) · integ: posting bytes to any app route is rejected</span></div>
+
+    <!-- ===== H5 MATRIX ===== -->
+    <h2 id="h5"><span class="n">H5</span> Invariant &rarr; layer &rarr; harness matrix</h2>
+    <p class="lede">Which layers each crown-jewel invariant runs at, and the fixture it needs. &#9679; = main layer(s), &#9675; = also covered.</p>
+    <div class="htable" role="table" aria-label="Invariant to layer matrix">
+      <div class="htr hth m"><span>Inv</span><span>Formal</span><span>Unit</span><span>Prop</span><span>Integ</span><span>E2E</span><span>Key fixture</span></div>
+      <div class="htr m"><span><b>G1</b> ACL</span><span>&#9679;</span><span>&#9675;</span><span>&#9679;</span><span>&#9679;</span><span>&#9679;</span><span>golden collection</span></div>
+      <div class="htr m"><span><b>G2</b> URL cap</span><span>&#8211;</span><span>&#9679;</span><span>&#9679;</span><span>&#9679;</span><span>&#9675;</span><span>in-mem + MinIO</span></div>
+      <div class="htr m"><span><b>G3</b> key-join</span><span>&#9679;</span><span>&#9675;</span><span>&#9679;</span><span>&#9679;</span><span>&#8211;</span><span>seeded IDGen</span></div>
+      <div class="htr m"><span><b>G4</b> quota</span><span>&#9679;</span><span>&#9679;</span><span>&#9679;</span><span>&#9679;</span><span>&#8211;</span><span>clock + MinIO</span></div>
+      <div class="htr m"><span><b>G5</b> idempotent</span><span>&#9679;</span><span>&#8211;</span><span>&#9675;</span><span>&#9679;</span><span>&#8211;</span><span>queue + crash inject</span></div>
+      <div class="htr m"><span><b>G6</b> consent/retention</span><span>&#9679;</span><span>&#9675;</span><span>&#9675;</span><span>&#9679;</span><span>&#9679;</span><span>golden + fake engine</span></div>
+      <div class="htr m"><span><b>G7</b> scoping</span><span>&#9675;</span><span>&#8211;</span><span>&#9679;</span><span>&#9679;</span><span>&#9675;</span><span>two collections</span></div>
+      <div class="htr m"><span><b>G8</b> match</span><span>&#8211;</span><span>&#9679;</span><span>&#9679;</span><span>&#9679;</span><span>&#9675;</span><span>golden + fake engine</span></div>
+      <div class="htr m"><span><b>G9</b> event mode</span><span>&#9679;</span><span>&#8211;</span><span>&#9675;</span><span>&#9679;</span><span>&#9675;</span><span>multi-participant</span></div>
+      <div class="htr m"><span><b>G10</b> secrets/auth</span><span>&#8211;</span><span>&#9679;</span><span>&#8211;</span><span>&#9679;</span><span>&#9679;</span><span>fail-closed boot</span></div>
+      <div class="htr m"><span><b>G11</b> billing</span><span>&#8211;</span><span>&#9675;</span><span>&#9679;</span><span>&#9679;</span><span>&#9675;</span><span>Dodo webhook replay</span></div>
+      <div class="htr m"><span><b>G12</b> no byte-proxy</span><span>&#8211;</span><span>&#9679;</span><span>&#8211;</span><span>&#9679;</span><span>&#9675;</span><span>route-table + byte POST</span></div>
+    </div>
+
+    <!-- ===== H6 PER-SECTION ===== -->
+    <h2 id="h6"><span class="n">H6</span> Per-LLD-section invariant &amp; scenario map</h2>
+    <p class="lede" style="max-width:64ch">For each LLD section: the invariants it must uphold, the key scenarios to pin, and the harness that runs them. This is the per-section harness contract we fill in as each LLD section is detailed one by one.</p>
+
+    <h3 class="hs" id="h6-found">Foundations</h3>
+    <p class="row"><b>L1 Scope/conventions</b> &mdash; no runtime invariant; defines the invariant IDs (G1-G12) and the one-term-per-concept vocabulary the tests name. <span class="mono muted">harness: lint for banned synonyms</span></p>
+    <p class="row"><b>L2 Package layout</b> &mdash; dependency direction (core imports nothing; adapters point inward). <span class="mono muted">harness: <code>go-arch-lint</code> / import-boundary test; FE module boundary via eslint</span></p>
+    <p class="row"><b>L3 Domain types, interfaces, errors</b> &mdash; embeddings are 512-d L2-normalised; sentinel errors are exhaustive and mapped. Enables every fake. <span class="mono muted">unit + property: vector shape/norm; error-mapping table test</span></p>
+
+    <h3 class="hs" id="h6-flows">Flows</h3>
+    <p class="row"><b>L4 Upload intent &rarr; PUT</b> &mdash; <b>G2, G3, G4, G12</b>. Scenarios: key authored server-side &amp; row written before mint; signature scoped to one key + size-range; quota reserve blocks over-cap; unauthorised collection rejected. <span class="mono muted">unit + property + integ (MinIO)</span></p>
+    <p class="row"><b>L5 Ingest &amp; process</b> &mdash; <b>G3, G5, G8</b>. Scenarios: reverse-lookup by key; duplicate event is a no-op; crash mid-batch resumes; true-up size; faces carry <code>collection_id</code>; progress counters monotonic. <span class="mono muted">formal (job FSM) + integ (queue, crash inject)</span></p>
+    <p class="row"><b>L6 Selfie enrol &rarr; NN match</b> &mdash; <b>G6, G7, G8</b>. Scenarios: no consent &rarr; no embed; raw selfie discarded; scoped NN; threshold boundary; borderline &rarr; confirmation; dedupe; per-collection/IP attempt rate-limit. <span class="mono muted">integ (golden) + unit + property</span></p>
+    <p class="row"><b>L7 Serve gallery</b> &mdash; <b>G1, G2, G7</b>. Scenarios: only matched rows become URLs; batch mint is local HMAC; full-res only on click; pasted non-matched key 403; TTL expiry dead. <span class="mono muted">formal (serve FSM) + property + integ + e2e</span></p>
+    <p class="row"><b>L8 Share &amp; claim-later</b> &mdash; <b>G1, G6</b>. Scenarios: anonymous session binds to result link; claim migrates the anonymous match set onto a user with none lost/leaked; same face across collections aggregates under one account; revoked link dead. <span class="mono muted">integ + e2e</span></p>
+    <p class="row"><b>L9 Party / event mode</b> &mdash; <b>G7, G9</b>. Scenarios: join-code gate; <code>uploaded_by</code> recorded; per-face visibility (contributor still sees only self); two-layer quota; approve-first hides until approved; remove-participant revokes. <span class="mono muted">formal (event FSM) + integ</span></p>
+    <p class="row"><b>L10 Velocity &amp; quota</b> &mdash; <b>G4</b>. Scenarios: concurrent mints can't overshoot; every rolling window (min/hr/day/lifetime, bytes+count); new-account ramp; concurrency cap; content-hash dedup; magic-byte strike; reconcile + expiry. <span class="mono muted">formal (ledger) + property (any arrival) + integ</span></p>
+    <p class="row"><b>L11 Delete-my-data &amp; retention</b> &mdash; <b>G6</b>. Scenarios: one action wipes user + embedding + matches within policy; cascade on photo removal; consent record kept for audit; auto-purge inactive; cold-tier handoff; deleted data never resurfaces. <span class="mono muted">formal (retention) + integ + e2e</span></p>
+
+    <h3 class="hs" id="h6-adapt">Adapters</h3>
+    <p class="row"><b>L12 R2</b> &mdash; <b>G2, G3</b>. Scenarios: presign PUT/POST/GET shapes; <code>content-length-range</code> rejects oversize at the store; 403/404/throttle &rarr; sentinels. <span class="mono muted">integ vs MinIO; contract test</span></p>
+    <p class="row"><b>L13 Postgres + pgvector</b> &mdash; <b>G1, G7, G8</b>. Scenarios: schema + FK cascade; HNSW cosine index is used by the plan; scoped NN query; migrations apply clean. <span class="mono muted">integ (testcontainers pgvector) + query-plan assert</span></p>
+    <p class="row"><b>L14 Face engine sidecar</b> &mdash; <b>G8</b>. Scenarios: detect+embed request/response contract; 512-d L2-norm output; timeout &rarr; sentinel; malformed image handled. <span class="mono muted">contract test (Go client &harr; real sidecar container)</span></p>
+    <p class="row"><b>L15 Job queue · river</b> &mdash; <b>G5</b>. Scenarios: job-type args; retry/backoff; dead-letter after N; at-least-once + idempotent consumer. <span class="mono muted">integ + formal link to job FSM</span></p>
+    <p class="row"><b>L16 Thumbnailer · govips</b> &mdash; <b>G4-adjacent</b> (format gate / valid-decode), plus local correctness. Scenarios: longest-edge size, aspect preserved, EXIF orientation; format gate (jpeg/png/webp/heic, reject rest); pure-Go fallback parity. <span class="mono muted">unit + golden-image integ</span></p>
+
+    <h3 class="hs" id="h6-surf">Surfaces &amp; cross-cutting</h3>
+    <p class="row"><b>L17 Auth &amp; sessions</b> &mdash; <b>G10</b>. Scenarios: anonymous &rarr; permanent conversion keeps identity; RLS-or-app ACL decision tested both ways behind the interface; expired/invalid JWT rejected. <span class="mono muted">unit + integ (RLS if Supabase)</span></p>
+    <p class="row"><b>L18 HTTP API surface</b> &mdash; <b>G1, G4, G6, G10, G12</b>. Scenarios: every route's auth requirement; middleware chain (session &rarr; rate-limit &rarr; consent gate) order; status-code contract; no route accepts a raw image body. <span class="mono muted">unit (httptest) + contract snapshot</span></p>
+    <p class="row"><b>L19 Config &amp; secrets</b> &mdash; <b>G10</b>. Scenarios: fail-closed if a secret is missing; no secret in any response/log. <span class="mono muted">integ (boot with missing var) + log-scrub test</span></p>
+    <p class="row"><b>L20 Frontend module map</b> &mdash; <b>G1 (UI side), G6</b>. Scenarios: selfie capture permission + fake stream; Uppy resumable PUT to presigned endpoint; grid shows only returned URLs; consent sheet blocks capture until accepted. <span class="mono muted">RTL + MSW + axe; Playwright for the real flow</span></p>
+    <p class="row"><b>L21 CI / automation</b> &mdash; meta. Scenarios: the <code>if:</code> gate per layer; coverage floor enforced; formal check required on <code>*.fizz</code> change. <span class="mono muted">the workflow itself is the harness</span></p>
+
+    <h3 class="hs" id="h6-qual">Quality &amp; commerce</h3>
+    <p class="row"><b>L22 Test list per package</b> &mdash; <b>all</b>. The concrete named tests per package mapped onto this G1-G12 &times; layer matrix. This section <i>is</i> the harness bill of materials. <span class="mono muted">the matrix, realised</span></p>
+    <p class="row"><b>L23 Observability &amp; ops</b> &mdash; <b>G4-adjacent</b>. Scenarios: progress = f(queue depth) monotone to 100%; the global bucket-size cost alarm fires at threshold; throttle lever bounds consumer rate. <span class="mono muted">unit (progress math) + integ (alarm)</span></p>
+    <p class="row"><b>L24 Open questions</b> &mdash; each open call carries the experiment/measurement that will close it (e.g. P0 threshold curve on the golden set). <span class="mono muted">the P0 spike harness</span></p>
+    <p class="row"><b>L25 Billing, email &amp; analytics</b> &mdash; <b>G11</b>. Scenarios: Dodo webhook replay is idempotent; plan &rarr; quota/retention entitlement; downgrade enforces lower cap; Resend templates send once (mailpit); PostHog events fire on the funnel steps. <span class="mono muted">integ (webhook, mailpit) + property (entitlement)</span></p>
+
+    <!-- ===== H7 CI ===== -->
+    <h2 id="h7"><span class="n">H7</span> Coverage gates &amp; CI wiring</h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 6px">Gates</h4><ul class="clean" style="font-size:13px"><li><b>100% coverage</b> on the ACL, quota, and consent/retention core packages (G1/G4/G6). A drop fails the build.</li><li>Every crown-jewel invariant has a FizzBee spec <i>and</i> a mirrored property test; a <code>*.fizz</code> change must be re-checked in CI.</li><li>Dev raises PRs; Gyanesh approves+merges. Branch protection enforced.</li></ul></div>
+      <div class="card"><h4 style="margin:0 0 6px">Pipeline</h4><ul class="clean" style="font-size:13px"><li><b>every PR:</b> <code>go test ./...</code> (unit+property) + <code>go vet</code> + <code>golangci-lint</code> + one-container integration; FE <code>vitest run --coverage</code> + axe.</li><li><b>merge / nightly:</b> heavy integration (sidecar, HNSW plan, migrations, crash-resume) + Playwright E2E + full-page WCAG.</li><li><b>on spec change:</b> FizzBee check required (link in PR).</li></ul></div>
+    </div>
+    <div class="card" style="border-color:color-mix(in srgb,var(--green) 30%,transparent);background:color-mix(in srgb,var(--green) 5%,transparent);margin-top:14px">
+      <b class="b-green">Build-ready for autonomy.</b> With the seams (H3) and this invariant map (H4-H6) in place, each LLD section can be dispatched to dev as: "implement Lx so these named tests go green." The tests are the spec, CI is the proof, and the foreman checks CI, not the claim. Next: detail the LLD sections one by one; as each lands, its H6 row becomes concrete named tests in L22. <b>Scope note:</b> this is the <i>correctness</i> harness. Performance and scale validation (NN latency at millions of vectors, vector-index RAM, backlog throughput per HLD §05) is deliberately deferred to P0 / capacity testing, not covered here.
+    </div>
+
+  </div><!-- /tab-harness -->
+
+  <div class="tabpanel" id="tab-frontend">
+    <div class="card" style="border-color:var(--line)">
+      <b class="b-blue">Design System &amp; Mockups live on their own page.</b> The palette directions, the Celebration mockups, and the per-screen Section Design specs moved to a dedicated visual page, so this plan stays architecture-focused (and audits clean on its own).
+    </div>
+    <a class="linkcard" href="https://app-face-gallery-design.betterflights.app">
+      <div class="mono" style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:6px">Open the design page</div>
+      <div style="font-size:18px;font-weight:700;margin-bottom:4px">Design System &amp; Mockups</div>
+      <div class="muted" style="font-size:14px">Celebration theme, five explored directions, guest + host mockups, and Section Design specs. app-face-gallery-design.betterflights.app</div>
+    </a>
+    </div><!-- /tab-frontend -->
+
+  <div class="tabpanel" id="tab-security">
+    <div class="card" style="border-color:color-mix(in srgb,var(--red) 32%,transparent);background:color-mix(in srgb,var(--red) 5%,transparent);font-size:13.5px">
+      <b style="color:var(--red)">Security evaluation (design-stage threat model).</b> This app handles <b>biometric data</b> (face embeddings are special-category personal data under GDPR Art. 9 and Illinois BIPA), so security and privacy are launch-blocking, not polish. Built with <b>STRIDE</b> (system threats) + <b>LINDDUN</b> (privacy threats) + <b>DREAD</b> severity + <b>OWASP ASVS / Top 10</b>, using the ClawHub skills <code>snyk-hardened</code>, <code>golang-security</code> and <code>skill-security-audit</code>. This is a threat model of the <i>design</i> — re-run <code>golang-security</code> (audit mode) + <code>govulncheck</code> against real code before each release; a clean pass means "nothing found in the classes checked", never "secure". <b>S7-S9</b> turn this threat model into an <b>autonomous security harness</b> so the evaluation is driven on every PR and every night, not run once.
+    </div>
+
+    <h2 style="margin-top:26px">S1 · Crown jewels &amp; trust boundaries</h2>
+    <p class="lede" style="max-width:62ch">What an attacker wants, and every point where untrusted input crosses into the system. Everything downstream is defence of these assets across these boundaries.</p>
+    <div class="grid g3">
+      <div class="stat"><div class="lbl">Highest-value assets</div><div class="note" style="margin-top:2px"><b>Face embeddings</b> (biometric, irreplaceable), raw selfies, original photo bytes, the per-person match ACL (<code>viewer_matches</code>), token-signing keys, R2 credentials.</div></div>
+      <div class="stat"><div class="lbl">Trust boundaries</div><div class="note" style="margin-top:2px">Browser → API, API → R2 (presigned), API → face sidecar, API → Postgres, and <b>participant → event collection</b> (party mode: untrusted uploaders).</div></div>
+      <div class="stat"><div class="lbl">Core invariant</div><div class="note" style="margin-top:2px"><b>Only a row in <code>viewer_matches</code> for this viewer may ever become a URL.</b> The server-side ACL query is the one gate; the client is never trusted to name an image.</div></div>
+    </div>
+
+    <h2 style="margin-top:40px">S2 · Threat model <span class="tag open">STRIDE × DREAD</span></h2>
+    <p class="lede" style="max-width:62ch">Every row names a concrete attack path (attacker does X → gains Y) or it is hardening advice, not a finding. Severity is DREAD: <b style="color:var(--red)">Critical</b> fix now, <b class="b-orange">High</b> before launch, <b class="b-yellow">Medium</b> next iteration.</p>
+    <div class="htable">
+      <div class="htr hth"><span>Threat</span><span>Attack path</span><span>STRIDE</span><span>Severity</span><span>Mitigation · maps to</span></div>
+      <div class="htr"><span><b>Broken gallery authz (IDOR)</b></span><span>Caller requests <code>/my-photos</code> or an image id they are not matched to → sees strangers' photos.</span><span class="mono">Info / Elevation</span><span><b style="color:var(--red)">Critical</b></span><span>Server-side ACL query is the only gate; presigned GET minted <i>only</i> for rows in this viewer's <code>viewer_matches</code>; never trust client-named ids. 100% coverage on the ACL pkg. <span class="mono muted">L06, HLD §03, G1</span></span></div>
+      <div class="htr"><span><b>Presigned URL over-scope / TTL</b></span><span>Leaked or forwarded presigned GET grants anyone the full-res image for its lifetime; a wide PUT lets a client overwrite arbitrary keys.</span><span class="mono">Info / Tampering</span><span><b style="color:var(--red)">Critical</b></span><span>Short TTL (minutes), one key per URL, PUT scoped to the exact pending key + <code>content-length-range</code> + content-type; no bucket-wide creds ever reach the client. <span class="mono muted">L03, L18, HLD §3e</span></span></div>
+      <div class="htr"><span><b>Selfie impersonation</b></span><span>Attacker uploads a <i>photo of the victim</i> (not a live selfie) as their reference → enrols as the victim and pulls the victim's matched photos.</span><span class="mono">Spoofing</span><span><b class="b-orange">High</b></span><span>Liveness / anti-spoof on capture (open decision, S6), per-collection + per-IP selfie-attempt rate-limit, bind the match set to the session, anomaly-alert on high match counts. <span class="mono muted">L05</span></span></div>
+      <div class="htr"><span><b>Event join-code / QR brute force</b></span><span>Short join code (e.g. <code>ACME-77</code>) guessed or enumerated → unauthorized access to an entire event collection.</span><span class="mono">Spoofing / Elevation</span><span><b class="b-orange">High</b></span><span>High-entropy codes, constant-time compare, per-IP throttle + lockout, optional host approval-first, expiring share tokens. <span class="mono muted">L07, HLD §3b</span></span></div>
+      <div class="htr"><span><b>Capability-token / session theft</b></span><span>Claim-later result token or the anon signed cookie leaks (referrer, shared link) → takeover of a viewer's photo set before they claim it.</span><span class="mono">Spoofing / Info</span><span><b class="b-orange">High</b></span><span>HttpOnly+Secure+SameSite cookies, single-use short-lived capability tokens, bind token to the collection + rotate on claim, never put the token in a shareable URL. <span class="mono muted">L08, HLD §3b</span></span></div>
+      <div class="htr"><span><b>Malicious image upload</b></span><span>Crafted JPEG/PNG/HEIC triggers a decompression bomb or a parser memory bug in libvips / InsightFace → worker DoS or sidecar RCE.</span><span class="mono">DoS / Elevation</span><span><b class="b-orange">High</b></span><span>Magic-byte + format allowlist (planned), decode pixel/size caps, sidecar sandboxed non-root with CPU/mem limits + timeouts, pinned+scanned libvips/InsightFace, no network egress from the decode path. <span class="mono muted">L10, L17, HLD §12</span></span></div>
+      <div class="htr"><span><b>Biometric data exfiltration</b></span><span>Reference embedding or <code>viewer_matches</code> leak = a biometric breach even with no photo attached (an embedding re-identifies a face).</span><span class="mono">Info (privacy)</span><span><b class="b-orange">High</b></span><span>Encrypt embeddings at rest, access-scope the vector store, discard the raw selfie immediately (planned), and make erasure wipe the embedding too. <span class="mono muted">L05, L09, HLD §06</span></span></div>
+      <div class="htr"><span><b>Secrets exposure</b></span><span>R2 keys, DB creds, token-signing key or sidecar auth committed to the repo, baked into the image, or printed in logs.</span><span class="mono">Info</span><span><b class="b-orange">High</b></span><span>Secrets from env / Bitwarden only (house rule), never in the repo or container; redacted structured logging; key rotation; split read-only vs read-write R2 creds. <span class="mono muted">HLD §12</span></span></div>
+      <div class="htr"><span><b>SSRF from processing</b></span><span>A worker or the sidecar is coaxed into fetching an attacker URL (metadata endpoint, internal service).</span><span class="mono">Info / Elevation</span><span><b class="b-yellow">Medium</b></span><span>Deny-by-default egress on worker + sidecar, never fetch user-supplied URLs server-side, reach R2 only via its fixed endpoint. <span class="mono muted">L10, L17</span></span></div>
+      <div class="htr"><span><b>SQL injection</b></span><span>User input (search, NN query params) concatenated into SQL.</span><span class="mono">Tampering / Info</span><span><b class="b-yellow">Medium</b><div class="mono muted">mitigated by design</div></span><span>sqlc typed, parameterized queries (planned) — no string-built SQL; validate NN params. No shelling out, so command injection is N/A. <span class="mono muted">L16</span></span></div>
+      <div class="htr"><span><b>Supply chain</b></span><span>Compromised Go module, Python sidecar dep, or swapped face-model weights ship a backdoor.</span><span class="mono">Tampering</span><span><b class="b-yellow">Medium</b></span><span><code>govulncheck</code> gate in CI, pin model weights by hash, SBOM, pinned base images, dependency review on PRs. <span class="mono muted">H7</span></span></div>
+      <div class="htr"><span><b>DoS / quota abuse</b></span><span>Upload flood, embedding-compute exhaustion, or match spam drains the box or the bill.</span><span class="mono">DoS</span><span><b class="b-yellow">Medium</b><div class="mono muted">mostly mitigated</div></span><span>Reservation + <code>content-length-range</code> + rolling-window quota + concurrency cap + token-bucket (all planned), queue backpressure, new-account ramp. <span class="mono muted">L12, HLD §15</span></span></div>
+    </div>
+
+    <h2 style="margin-top:40px">S3 · Privacy &amp; regulatory <span class="tag open">LINDDUN</span></h2>
+    <p class="lede" style="max-width:62ch">Face embeddings are biometric identifiers, so this is not "add a privacy policy". It is a compliance gate that the architecture has to satisfy.</p>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 6px">Legal posture</h4><ul class="clean" style="font-size:13px"><li><b>GDPR Art. 9</b> — embeddings are special-category data; needs explicit consent + a lawful basis, and a <b>DPIA</b> before processing.</li><li><b>BIPA (Illinois)</b> — written consent, a published retention+destruction schedule, and no sale of biometrics; statutory per-violation damages make this the sharpest edge.</li><li>Consent is captured <i>before</i> the selfie, versioned, and timestamped (planned, L08/L09).</li></ul></div>
+      <div class="card"><h4 style="margin:0 0 6px">LINDDUN controls</h4><ul class="clean" style="font-size:13px"><li><b>Data minimization</b> — discard the raw selfie the moment the embedding exists; store only what matching needs.</li><li><b>Right to erasure</b> — one action wipes user + reference embedding + match rows + cascades on photo removal (planned L09); verify the embedding is actually gone, not just the account row.</li><li><b>Linkability</b> — a viewer's cross-collection matches should not be joinable without authorization; scope embeddings per collection.</li><li><b>Retention</b> — auto-purge inactive accounts + a cold-tier handoff on a defined clock.</li></ul></div>
+    </div>
+
+    <h2 style="margin-top:40px">S4 · Go backend hardening <span class="tag decided">golang-security</span></h2>
+    <p class="lede" style="max-width:62ch">The defence-in-depth checklist the <code>golang-security</code> skill applies when the Go code is written and reviewed (not design-stage guesses — each becomes a review-mode check).</p>
+    <div class="grid g2">
+      <div class="card"><ul class="clean" style="font-size:13px"><li>Validate <b>at every trust boundary</b>: body size caps, content-type + magic-byte gate, strict decode of selfie/image.</li><li><code>crypto/subtle.ConstantTimeCompare</code> for join codes, capability tokens, and signatures — never <code>==</code>.</li><li>Presign signing keys and token secrets from env; <code>context</code> deadlines on every R2, DB, and sidecar call.</li></ul></div>
+      <div class="card"><ul class="clean" style="font-size:13px"><li>No secrets or embeddings in logs; structured logging with a redaction allowlist.</li><li>sqlc everywhere; reject any raw-string query in review.</li><li><code>govulncheck</code> + <code>go vet</code> + <code>golangci-lint</code> (gosec) on every PR; pinned, non-root, minimal base images.</li></ul></div>
+    </div>
+
+    <h2 style="margin-top:40px">S5 · Security gates to add to the harness</h2>
+    <p class="lede" style="max-width:64ch">The concrete checks that drop into the test harness (H7). <b>S7-S9</b> below wire these into an autonomous loop that runs them on every PR and every night, without a human in the inner loop.</p>
+    <div class="card">
+      <ul class="clean" style="font-size:13px">
+        <li><b>Negative-authz tests</b> — a viewer requesting an unmatched image id is denied (the single most important test in the suite; sits beside the 100% ACL coverage gate in H7).</li>
+        <li><b>Token &amp; signature tests</b> — expired/forged/replayed capability tokens and presigned URLs are rejected; join-code brute force hits the lockout.</li>
+        <li><b>Malicious-image fixtures</b> — decompression bomb, oversized dimensions, EXIF/HEIC edge cases, wrong magic bytes → rejected without crashing the worker.</li>
+        <li><b>Dependency + SAST in CI</b> — <code>govulncheck</code> and gosec fail the build on new criticals; model weights verified by hash.</li>
+        <li><b>Rate-limit / quota tests</b> — selfie-attempt and upload-velocity limits enforced per the reservation model.</li>
+      </ul>
+    </div>
+
+    <h2 style="margin-top:40px">S6 · Open security decisions <span class="tag open">need Gyanesh</span></h2>
+    <div class="htable">
+      <div class="htr hth"><span>Decision</span><span>Why it matters</span><span>&nbsp;</span><span>&nbsp;</span><span>Default recommendation</span></div>
+      <div class="htr"><span><b>Liveness / anti-spoof on selfie</b></span><span>Without it, a photo of the victim defeats the whole ACL (S2 impersonation).</span><span></span><span></span><span>Start with per-collection/IP rate-limit + match-count anomaly alerts; add on-device passive liveness before any public event mode.</span></div>
+      <div class="htr"><span><b>DPIA owner + jurisdictions</b></span><span>GDPR/BIPA are launch-blocking; BIPA damages are per-violation.</span><span></span><span></span><span>Run the DPIA before first real upload; geofence or disable Illinois until BIPA consent flow is signed off.</span></div>
+      <div class="htr"><span><b>Embedding encryption + key custody</b></span><span>An embedding leak is a biometric breach on its own.</span><span></span><span></span><span>Encrypt at rest, keys in the same custody as R2/DB secrets, documented rotation.</span></div>
+      <div class="htr"><span><b>Event uploads: approve-first?</b></span><span>Party mode lets untrusted participants add photos of others.</span><span></span><span></span><span>Default host approval-first for public events; per-face visibility + fast takedown.</span></div>
+    </div>
+
+    <h2 style="margin-top:40px">S7 · The security autonomy loop <span class="tag decided">snyk-hardened · golang-security</span></h2>
+    <p class="lede" style="max-width:64ch">How a threat goes from modeled to proven without a human in the inner loop. Same five-beat loop as the test harness (H1), but the oracle is the threat model (S2) and the gates are SAST/SCA/DAST rather than unit tests. "Secure enough to ship" becomes mechanically checkable on every PR, not a one-off review.</p>
+    <div class="flow-row">
+      <div class="step"><div class="num">1</div><h4>Model</h4><p>Each STRIDE / LINDDUN threat in S2 becomes a named abuse case plus a policy rule. The threat model <i>is</i> the spec; a threat with no gate or test is an open invariant.</p></div>
+      <div class="step"><div class="num">2</div><h4>Red</h4><p>Write the failing abuse test first: negative-authz (unmatched id &rarr; 403), forged / expired token, join-code brute force, malicious-image fixture. It must fail before the control exists.</p></div>
+      <div class="step"><div class="num">3</div><h4>Gate</h4><p>Every PR runs the static wall: gosec, govulncheck, semgrep authz/SQLi/SSRF rules, gitleaks, dependency review, trivy. A new High/Critical or any secret fails the build.</p></div>
+      <div class="step"><div class="num">4</div><h4>Prove</h4><p>On merge/nightly the abuse tests replay against a seeded stack (ZAP + nuclei): the negative-authz, token, brute-force and rate-limit paths must all be denied end to end.</p></div>
+      <div class="step dp"><div class="num">5</div><h4>Verify</h4><p>Foreman confirms green against the CI API + the findings tracker, never a worker's "looks secure". An un-triaged Critical or a disabled gate is not done.</p></div>
+    </div>
+
+    <h2 style="margin-top:40px">S8 · Security pipeline &amp; gates <span class="tag decided">CI is the ground truth</span></h2>
+    <p class="lede" style="max-width:64ch">The security mirror of H7: which tool runs when, and exactly what fails the build. This extends the test pipeline in H7, it does not replace it; both gates must be green to merge.</p>
+    <div class="htable">
+      <div class="htr hth" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span>Stage</span><span>When</span><span>Checks</span><span>Blocks the build on</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>SAST + secrets</b></span><span class="mono">every PR</span><span>gosec (via golangci-lint), semgrep (authz / SQLi / SSRF rulepacks), gitleaks</span><span>a new High/Critical finding, or any detected secret</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>SCA + supply chain</b></span><span class="mono">every PR</span><span>govulncheck, dependency-review, model-weight hash verify</span><span>a known-exploitable CVE, an unpinned dep, or a weight-hash mismatch</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>Container + IaC</b></span><span class="mono">merge</span><span>trivy image, hadolint, non-root / distroless assertion</span><span>a HIGH image CVE, or a root / privileged container</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>DAST + abuse replay</b></span><span class="mono">merge / nightly</span><span>OWASP ZAP baseline + nuclei vs a seeded stack; replays the negative-authz, token-forgery, join-code brute-force and rate-limit paths</span><span>any abuse case that succeeds (a 200 where 403 is required)</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>Audit re-run + SBOM</b></span><span class="mono">nightly</span><span><code>golang-security</code> + <code>skill-security-audit</code> (audit mode) on HEAD, syft SBOM + attest</span><span>a new finding class with no owning test or gate</span></div>
+      <div class="htr" style="grid-template-columns:1.1fr .8fr 1.9fr 2.2fr"><span><b>Release gate</b></span><span class="mono">pre-GA</span><span>DPIA checkpoint, threat-model diff review, manual pen-test sign-off</span><span>a missing DPIA, an unresolved Critical, or an un-triaged new route / dep</span></div>
+    </div>
+    <p class="cap">Severity is the DREAD rating from S2. Accepted risk is allowlisted with an owner and an expiry date, so "accepted" can never quietly become "forgotten".</p>
+
+    <h2 style="margin-top:40px">S9 · What makes it self-driving <span class="tag open">autonomous</span></h2>
+    <div class="grid g2">
+      <div class="card"><h4 style="margin:0 0 6px">The agent harness</h4><p class="muted" style="font-size:13px;margin:0">A nightly cron dispatches the audit skills (<code>golang-security</code>, <code>skill-security-audit</code>) against HEAD and files findings as tracked issues with a severity SLA; a per-PR security-review worker runs the same skills and replies inline on the diff. The foreman verifies every result against CI + the tracker, never the worker's self-report, the same dispatch &rarr; watch-cron &rarr; verify loop we run for feature work.</p></div>
+      <div class="card"><h4 style="margin:0 0 6px">Drift is a failing invariant</h4><p class="muted" style="font-size:13px;margin:0">A new route, dependency, secret, or data flow with no matching gate or abuse test fails the model-coverage check, the security version of H6's "a threat without a test". Every confirmed finding is folded back as a new S2 STRIDE row and a permanent regression test, so the suite only grows and the same hole cannot silently reopen.</p></div>
+    </div>
+    <div class="card" style="border-color:color-mix(in srgb,var(--green) 30%,transparent);background:color-mix(in srgb,var(--green) 5%,transparent);margin-top:14px">
+      <b class="b-green">Driven autonomously.</b> With S2 as the spec, the S7 loop, and the S8 gates, security evaluation runs on every PR and every night with no human in the inner loop. Humans are kept for the irreducible calls only: the DPIA, the pen-test sign-off, and accepting or deferring a risk. Everywhere else the gates and the audit cron are the ground truth: a red gate blocks the merge exactly like a failing test. The honest limit is unchanged: automated gates catch <i>classes</i> of bug, never "all bugs", so the periodic pen test and DPIA (S6) stay human.
+    </div>
+
+    <div class="card" style="border-color:color-mix(in srgb,var(--red) 30%,transparent);background:color-mix(in srgb,var(--red) 5%,transparent);margin-top:18px">
+      <b style="color:var(--red)">Bottom line.</b> The architecture already carries most of the right instincts (server-side ACL as the only gate, discard-the-selfie, sqlc, quota/reservation, consent records). The launch-blocking gaps are <b>authz enforcement proven by negative tests</b>, <b>presigned-URL scope + TTL discipline</b>, <b>selfie anti-spoofing</b>, and the <b>GDPR/BIPA DPIA</b>. Nothing here changes the design; it tightens how each flow is built and tested. Scope checked: authz, injection, secrets, crypto, SSRF, file-upload, supply chain, privacy — not a penetration test.
+    </div>
+
+  </div><!-- /tab-security -->
+
+  <footer>
+    Face-Match Photo Gallery · architecture plan · BetterSaaS Labs · generated 2026-12-01<br>
+    Companion to the full written plan in the Plan Viewer. This page is the visual summary.
+  </footer>
+
+  <script>
+    (function(){
+      document.querySelectorAll('.tab').forEach(function(t){
+        t.addEventListener('click',function(){
+          document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});
+          document.querySelectorAll('.tabpanel').forEach(function(p){p.classList.remove('active')});
+          t.classList.add('active');
+          document.getElementById(t.dataset.tab).classList.add('active');
+          window.scrollTo(0,0);
+        });
+      });
+      document.querySelectorAll('.subtab').forEach(function(t){
+        if(t.disabled) return;
+        t.addEventListener('click',function(){
+          document.querySelectorAll('.subtab').forEach(function(x){x.classList.remove('active')});
+          document.querySelectorAll('.subpanel').forEach(function(p){p.classList.remove('active')});
+          t.classList.add('active');
+          document.getElementById(t.dataset.sub).classList.add('active');
+        });
+      });
+      document.querySelectorAll('.opt').forEach(function(t){
+        t.addEventListener('click',function(){
+          document.querySelectorAll('.opt').forEach(function(x){x.classList.remove('active')});
+          document.querySelectorAll('.optpanel').forEach(function(p){p.classList.remove('active')});
+          t.classList.add('active');
+          document.getElementById(t.dataset.opt).classList.add('active');
+        });
+      });
+    })();
+  </script>
+
+</div>
+</body>
+</html>

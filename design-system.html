@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Face-Match Photo Gallery Design System</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131a22; --panel2:#0f151c; --line:#243040;
+    --text:#e6edf3; --muted:#93a1b0; --faint:#7e8b99;
+    --blue:#5aa2ff; --green:#45c777; --orange:#f0883e; --purple:#b17dff;
+    --cf:#f38020; --yellow:#e8c34a; --red:#f06c6c;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.55;font-size:15px}
+  .wrap{max-width:1040px;margin:0 auto;padding:40px 22px 90px}
+  header.top{margin-bottom:10px}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--blue);margin:0 0 8px}
+  h1{font-size:30px;line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
+  .sub{color:var(--muted);max-width:720px;margin:0 0 18px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+  .pill{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+  .pill b{color:var(--text);font-weight:600}
+  h2{font-size:20px;margin:46px 0 4px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+  h2 .n{font-family:var(--mono);font-size:13px;color:var(--faint);border:1px solid var(--line);border-radius:7px;padding:1px 8px}
+  .lede{color:var(--muted);margin:6px 0 20px;max-width:68ch}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
+  .fig{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:22px 18px;margin:16px 0;overflow-x:auto}
+  .fig svg{display:block;margin:0 auto;max-width:100%;height:auto}
+  .cap{font-family:var(--mono);font-size:12px;color:var(--faint);text-align:center;margin-top:12px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:720px){.g2,.g3{grid-template-columns:1fr}}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .stat .big{font-size:26px;font-weight:700;letter-spacing:-.02em}
+  .stat .lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);margin-bottom:6px}
+  .stat .note{color:var(--muted);font-size:13px;margin-top:6px}
+  .b-blue{color:var(--blue)}.b-green{color:var(--green)}.b-orange{color:var(--orange)}.b-purple{color:var(--purple)}.b-yellow{color:var(--yellow)}
+  ul.clean{margin:10px 0;padding-left:0;list-style:none}
+  ul.clean li{position:relative;padding-left:22px;margin:9px 0;color:var(--text)}
+  ul.clean li::before{content:"";position:absolute;left:4px;top:9px;width:6px;height:6px;border-radius:2px;background:var(--blue)}
+  ul.clean li b{font-weight:600}
+  .muted{color:var(--muted)}
+  .mono{font-family:var(--mono)}
+  code{font-family:var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12.5px;color:var(--yellow)}
+  table.cost{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}
+  table.cost td{padding:10px 8px;border-bottom:1px solid var(--line)}
+  table.cost tr:last-child td{border-bottom:none}
+  table.cost td.r{text-align:right;font-family:var(--mono);color:var(--green);white-space:nowrap}
+  table.cost tr.total td{border-top:2px solid var(--line);font-weight:700;padding-top:13px}
+  table.cost tr.total td.r{color:var(--green);font-size:16px}
+  .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1px solid;vertical-align:middle}
+  .tag.decided{color:var(--green);border-color:rgba(69,199,119,.45);background:#0f1d15}
+  .tag.open{color:var(--yellow);border-color:rgba(232,195,74,.45);background:#1e1a10}
+  .flow-row{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+  .step{flex:1;min-width:180px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .step .num{font-family:var(--mono);font-size:12px;color:var(--bg);background:var(--blue);width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:9px}
+  .step.dp .num{background:var(--orange)}
+  .step h4{margin:0 0 5px;font-size:14px}
+  .step p{margin:0;font-size:13px;color:var(--muted)}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin-top:4px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .divider{height:1px;background:var(--line);margin:40px 0}
+  footer{margin-top:60px;padding-top:22px;border-top:1px solid var(--line);color:var(--faint);font-size:13px;font-family:var(--mono)}
+  a{color:var(--blue)}
+  nav.toc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:8px 0 10px}
+  nav.toc .tl{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:10px}
+  nav.toc ol{margin:0;padding-left:20px;columns:2;column-gap:34px}
+  @media(max-width:620px){nav.toc ol{columns:1}}
+  nav.toc li{margin:4px 0;font-size:13.5px;break-inside:avoid}
+  nav.toc a{text-decoration:none;color:var(--text)}
+  nav.toc a:hover{color:var(--blue)}
+  nav.toc .sub{color:var(--muted);font-size:12.5px}
+  .tabbar{display:flex;gap:6px;margin:18px 0 10px;border-bottom:1px solid var(--line)}
+  .tab{appearance:none;background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:15px;font-weight:600;padding:10px 18px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .tabpanel{display:none}
+  .tabpanel.active{display:block}
+  .subtabbar{display:flex;gap:6px;margin:6px 0 18px;flex-wrap:wrap}
+  .subtab{appearance:none;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-family:var(--mono);font-size:12px;padding:6px 13px;border-radius:999px;cursor:pointer}
+  .subtab:hover{color:var(--text)}
+  .subtab.active{color:var(--bg);background:var(--blue);border-color:var(--blue);font-weight:700}
+  .subtab:disabled{opacity:.4;cursor:not-allowed}
+  .subpanel{display:none}
+  .subpanel.active{display:block}
+  .swatch{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .swatch .chip{height:56px}
+  .swatch .meta{padding:7px 9px;font-family:var(--mono);font-size:11px}
+  .swatch .meta b{display:block;color:var(--text);font-size:12px;font-family:var(--sans);font-weight:600;margin-bottom:1px}
+  .swatch .meta span{color:var(--faint)}
+  .swrow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .swrow.n8{grid-template-columns:repeat(8,1fr)}
+  @media(max-width:720px){.swrow,.swrow.n8{grid-template-columns:repeat(2,1fr)}}
+  .token{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12px;color:var(--muted);margin:5px 0}
+  .token .box{background:var(--blue);border-radius:4px;flex:none}
+  .optbar{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .opt{appearance:none;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-family:var(--sans);font-size:13px;font-weight:600;padding:9px 14px;border-radius:10px;cursor:pointer;text-align:left}
+  .opt:hover{color:var(--text);border-color:var(--muted)}
+  .opt.active{color:var(--text);border-color:var(--blue);background:#0d1b2e}
+  .opt small{display:block;font-weight:400;font-size:11px;color:var(--faint);margin-top:2px}
+  .optpanel{display:none}
+  .optpanel.active{display:block}
+  .preview{border-radius:12px;padding:22px;margin:12px 0}
+
+  /* ============ Celebration mockups (product theme, scoped) ============ */
+  .celeb{
+    --base:#FAFAFA; --surf:#FFFFFF; --surf2:#FAFAFA; --night:#000000;
+    --ink:#262626; --mut:#8E8E8E; --ln:#DBDBDB; --ln2:#EFEFEF;
+    --pri:#0095F6; --gold:#F2B705; --teal:#17B6A8;
+    --ring:linear-gradient(45deg,#f09433,#e6683c 25%,#dc2743 50%,#cc2366 75%,#bc1888);
+    --disp:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  .celeb .disp{font-family:var(--disp);font-weight:700;letter-spacing:-.02em;line-height:1.08}
+  .celeb .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .mockwrap{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start;margin:16px 0 8px}
+  .mockcol{display:flex;flex-direction:column;gap:7px;flex:none}
+  .mocklab{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+  .mocklab b{color:var(--text);font-weight:600}
+  /* phone */
+  .phone{width:250px;background:var(--night);border:1px solid #2c2433;border-radius:38px;padding:9px;box-shadow:0 22px 50px rgba(30,23,38,.30);flex:none}
+  .phone .notch{width:86px;height:5px;border-radius:3px;background:#3b3043;margin:5px auto 8px}
+  .screen{background:var(--base);border-radius:30px;overflow:hidden;color:var(--ink);font-family:var(--body);position:relative;min-height:430px}
+  .celeb .sp{padding:18px 16px}
+  .celeb .pops{display:inline-flex;gap:5px;vertical-align:middle}
+  .celeb .pop{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .celeb .pop.g{background:var(--gold)} .celeb .pop.t{background:var(--teal)} .celeb .pop.r{background:var(--pri)}
+  .celeb .btn{display:block;background:var(--pri);color:#fff;font-weight:700;font-size:13.5px;text-align:center;padding:12px;border-radius:13px;font-family:var(--body)}
+  .celeb .btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--ln)}
+  /* real interactive states (unslop UX pillar): hover + active + focus-visible on every control */
+  a,.tab,.subtab,.opt,.celeb .btn,.desknav a{transition:background-color .15s ease,color .15s ease,border-color .15s ease,transform .15s ease}
+  .celeb .btn{cursor:pointer}
+  .celeb .btn:hover{filter:brightness(.94)}
+  .celeb .btn:active{transform:translateY(1px)}
+  .celeb .btn.ghost:hover{background:var(--surf2);filter:none}
+  .desknav a:hover{color:var(--ink);background:#fff}
+  .desknav a:active{transform:translateY(1px)}
+  a:focus-visible,.tab:focus-visible,.subtab:focus-visible,.opt:focus-visible,.celeb .btn:focus-visible,.desknav a:focus-visible{outline:2px solid var(--pri);outline-offset:2px;border-radius:6px}
+  .tab:active,.subtab:active,.opt:active{transform:translateY(1px)}
+  @media(prefers-reduced-motion:reduce){a,.tab,.subtab,.opt,.celeb .btn,.desknav a{transition:none}.celeb .btn:active,.tab:active,.subtab:active,.opt:active,.desknav a:active{transform:none}}
+  .celeb .chip{display:inline-block;font-family:var(--mono);font-size:11px;background:var(--surf2);border:1px solid var(--ln);border-radius:999px;padding:3px 9px;color:var(--mut)}
+  .celeb .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .celeb .tile{aspect-ratio:1;border-radius:8px;background:#C9A27E}
+  .celeb .bar{height:7px;background:var(--ln2);border-radius:5px;overflow:hidden}
+  .celeb .bar > i{display:block;height:100%;border-radius:5px}
+  .celeb .face{width:100%;height:150px;border-radius:16px;background:#2A2230;display:grid;place-items:center;border:2px solid var(--pri)}
+  .celeb .ring{width:72px;height:72px;border-radius:50%;border:2px dashed var(--gold)}
+  .celeb .cb{width:16px;height:16px;border:1.5px solid var(--pri);border-radius:5px;flex:none}
+  .celeb .cb.on{background:var(--pri)}
+  /* desktop frame */
+  .deskframe{max-width:760px;border:1px solid var(--ln);border-radius:16px;overflow:hidden;background:var(--surf);color:var(--ink);font-family:var(--body);box-shadow:0 18px 44px rgba(30,23,38,.14)}
+  .deskbar{display:flex;align-items:center;gap:7px;padding:9px 14px;background:var(--surf2);border-bottom:1px solid var(--ln)}
+  .deskbar .d{width:10px;height:10px;border-radius:50%;background:#E7D9CB}
+  .deskbody{display:flex;min-height:300px}
+  .desknav{width:168px;background:var(--surf2);border-right:1px solid var(--ln);padding:18px 14px}
+  .desknav a{display:block;font-size:13px;color:var(--mut);padding:8px 10px;border-radius:9px;text-decoration:none;margin-bottom:2px}
+  .desknav a.on{background:#fff;color:var(--ink);font-weight:600;border:1px solid var(--ln)}
+  .deskmain{flex:1;padding:20px 22px}
+  .evcard{border:1px solid var(--ln);border-radius:13px;padding:14px;background:var(--surf)}
+  /* section-design spec cards */
+  .spec{border:1px solid var(--line);border-radius:14px;padding:0;margin:14px 0;overflow:hidden;background:var(--panel)}
+  .spec > .h{display:flex;align-items:center;gap:10px;padding:14px 18px;background:var(--panel2);border-bottom:1px solid var(--line)}
+  .spec > .h .sid{font-family:var(--mono);font-size:11px;color:var(--bg);background:var(--blue);border-radius:6px;padding:2px 8px;font-weight:700}
+  .spec > .h .sid.g{background:var(--green)}
+  .spec > .h h4{margin:0;font-size:15.5px}
+  .spec > .h .who{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+  .spec .body{padding:16px 18px}
+  .specgrid{display:grid;grid-template-columns:120px 1fr;gap:6px 16px;font-size:13.5px}
+  .specgrid dt{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#aab6c2;padding-top:3px}
+  .specgrid dd{margin:0;color:var(--text)}
+  .specgrid dd .k{color:#aeb9c4}
+  .pillnote{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .pillnote span{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:#aeb9c4}
+  .statepill{display:inline-block;font-family:var(--mono);font-size:11px;border-radius:6px;padding:2px 8px;margin:0 4px 4px 0;border:1px solid}
+  .statepill.ok{color:var(--green);border-color:rgba(69,199,119,.4);background:rgba(69,199,119,.08)}
+  .statepill.load{color:var(--blue);border-color:rgba(90,162,255,.4);background:rgba(90,162,255,.08)}
+  .statepill.empty{color:var(--faint);border-color:var(--line)}
+  .statepill.err{color:var(--red);border-color:rgba(240,108,108,.4);background:rgba(240,108,108,.08)}
+  @media(max-width:620px){.specgrid{grid-template-columns:1fr}.specgrid dt{padding-top:10px}}
+
+  /* ============ Showcase motion layer (award-polish floor + gsap-motion) ============ */
+  /* Two easing curves, site-wide, as variables (motion standard). */
+  :root{--e-out:cubic-bezier(.22,1,.36,1);--e-in:cubic-bezier(.4,0,1,1)}
+  /* Scroll-reveal: entrance staged from JS; transform+opacity only. */
+  .reveal{opacity:0;transform:translateY(28px)}
+  .reveal.in{opacity:1;transform:none;transition:opacity .55s var(--e-out),transform .55s var(--e-out)}
+  /* Real photographs replace flat tiles. Gradient under the image so a slow/missing load never shows a hole. */
+  .celeb .tile{background-size:cover;background-position:center;background-color:#2a2230;position:relative}
+  .celeb .tile{background-image:linear-gradient(135deg,#3a2f44,#241d2c)}
+  .celeb .tile.ph{transition:transform .4s var(--e-out),filter .4s var(--e-out)}
+  .celeb .tiles .tile:hover,.moderow .tile:hover{transform:scale(1.045);filter:saturate(1.08)}
+  .celeb .tile .pin{position:absolute;top:5px;right:5px;width:16px;height:16px;border-radius:50%;background:var(--pri);display:grid;place-items:center;opacity:0;transform:scale(.4);transition:opacity .3s var(--e-out),transform .3s var(--e-out)}
+  .celeb .tile.on .pin{opacity:1;transform:scale(1)}
+  .celeb .tile .pin svg{width:9px;height:9px;stroke:#fff;stroke-width:3;fill:none}
+  /* Devices sit straight (no 3D tilt); hover is a clean vertical lift only. */
+  .phone{transition:transform .4s var(--e-out),box-shadow .4s var(--e-out);will-change:transform}
+  @media(hover:hover){.mockcol .phone:hover{transform:translateY(-6px);box-shadow:0 30px 60px rgba(30,23,38,.28)}}
+  .deskframe{transition:transform .55s var(--e-out),box-shadow .55s var(--e-out)}
+  @media(hover:hover){.deskframe:hover{transform:translateY(-5px);box-shadow:0 30px 64px rgba(30,23,38,.3)}}
+  .evcard{transition:transform .25s var(--e-out),border-color .25s var(--e-out),box-shadow .25s var(--e-out)}
+  @media(hover:hover){.evcard:hover{transform:translateY(-3px);border-color:var(--pri)}}
+  /* Progress + ingest bars shimmer while live; widths are animated from JS. */
+  .celeb .bar>i{width:0;transition:width 1.1s var(--e-out)}
+  .celeb .bar>i.live{position:relative;overflow:hidden}
+  .celeb .bar>i.live::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:translateX(-100%);animation:shimmer 1.6s linear infinite}
+  @keyframes shimmer{to{transform:translateX(100%)}}
+  @keyframes kenburns{0%{transform:scale(1) translate(0,0)}100%{transform:scale(1.12) translate(-2%,-2%)}}
+  /* G3 matcher spinner. */
+  .spin{animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  /* G2 selfie: ring sweeps around, a scan line travels the face, a soft liveness glow breathes. */
+  .celeb .face{position:relative;overflow:hidden}
+  .celeb .face .ring{animation:ringspin 3.2s linear infinite}
+  @keyframes ringspin{to{transform:rotate(360deg)}}
+  .scanline{position:absolute;left:8%;right:8%;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--gold),var(--teal),transparent);box-shadow:0 0 14px 2px rgba(242,183,5,.5);animation:scan 2.4s var(--e-out) infinite}
+  @keyframes scan{0%{top:14%;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:86%;opacity:0}}
+  .celeb .face .glow{position:absolute;inset:0;background:radial-gradient(circle at 50% 46%,rgba(226,62,107,.28),transparent 62%);animation:breathe 2.8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:.35}50%{opacity:.85}}
+  /* Confetti pops in the hero drift gently and never stop (decorative, reduced-motion disables). */
+  .confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .confetti i{position:absolute;width:9px;height:9px;border-radius:2px;opacity:.9;animation:fall linear infinite}
+  @keyframes fall{0%{transform:translateY(-16px) rotate(0);opacity:0}8%{opacity:.95}100%{transform:translateY(420px) rotate(420deg);opacity:0}}
+  /* Showcase hero band. */
+  .showcase{position:relative;border:1px solid var(--ln);border-radius:22px;overflow:hidden;background:
+      radial-gradient(130% 120% at 8% 0%,#FFFFFF 0%,#FFF3EA 44%,#FBE7F0 100%);
+      color:var(--ink);margin:14px 0 8px;padding:34px 30px}
+  .showcase .inner{display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:center;position:relative;z-index:2}
+  @media(max-width:760px){.showcase .inner{grid-template-columns:1fr;gap:8px}.showcase{padding:26px 20px}}
+  .showcase .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--pri);margin-bottom:12px}
+  .showcase h3{font-family:var(--disp);font-weight:700;font-size:clamp(30px,4.6vw,50px);line-height:1.02;letter-spacing:-.02em;margin:0 0 14px;color:var(--night)}
+  .showcase h3 .big{color:var(--pri)}
+  .showcase .word{display:inline-block;transform:translateY(120%);opacity:0}
+  .showcase p.copy{color:var(--mut);font-size:15px;max-width:44ch;margin:0 0 18px}
+  .showcase .cta{display:inline-flex;gap:10px;align-items:center;background:var(--pri);color:#fff;font-weight:700;font-size:14px;padding:12px 20px;border-radius:14px;cursor:pointer;transition:transform .15s var(--e-out),filter .15s var(--e-out)}
+  .showcase .cta:hover{filter:brightness(.94);transform:translateY(-1px)}
+  .showcase .cta:active{transform:translateY(1px)}
+  .showcase .statline{display:flex;gap:26px;margin-top:22px;flex-wrap:wrap}
+  .showcase .statline .k{font-family:var(--disp);font-weight:700;font-size:26px;color:var(--night);font-variant-numeric:tabular-nums}
+  .showcase .statline .l{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
+  .stage{justify-self:center;position:relative}
+  .stage .steplabel{position:absolute;top:-6px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);background:#fff;border:1px solid var(--ln);border-radius:999px;padding:3px 11px;white-space:nowrap}
+  .stage .dots{position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);display:flex;gap:7px}
+  .stage .dots b{width:7px;height:7px;border-radius:50%;background:var(--ln);display:block;transition:background .3s,width .3s}
+  .stage .dots b.on{background:var(--pri);width:20px;border-radius:4px}
+  /* The looping demo phone's four screens are stacked; JS fades between them. */
+  .demophone{width:244px;background:var(--night);border:1px solid #2c2433;border-radius:40px;padding:9px;box-shadow:0 30px 64px rgba(30,23,38,.4);position:relative}
+  .demophone .notch{width:84px;height:5px;border-radius:3px;background:#3b3043;margin:5px auto 8px}
+  .demoscreen{background:var(--base);border-radius:32px;overflow:hidden;position:relative;height:452px;font-family:var(--body);color:var(--ink)}
+  .demostep{position:absolute;inset:0;opacity:0;padding:20px 17px;transition:opacity .5s var(--e-out);pointer-events:none}
+  .demostep.active{opacity:1;pointer-events:auto}
+  @media(prefers-reduced-motion:reduce){
+    .reveal,.reveal.in{opacity:1;transform:none;transition:none}
+    .spin,.scanline,.celeb .face .ring,.celeb .face .glow,.confetti i,.bar>i.live::after,#lightphoto{animation:none!important}
+    .showcase .word{opacity:1;transform:none}
+    .phone,.mockcol .phone:hover{transform:none}
+  }
+
+  /* ============ Instagram-familiar skin: clean, professional, mobile + web ============ */
+  #sub-mockups .showcase{background:linear-gradient(180deg,#FFFFFF,#FAFAFA);border-color:var(--ln)}
+  #sub-mockups .showcase h3{color:var(--ink)}
+  #sub-mockups .showcase h3 .big{color:var(--pri)}
+  #sub-mockups .showcase .eyebrow{color:var(--mut)}
+  .celeb .wordmark{font-weight:700;font-size:19px;letter-spacing:-.4px;color:var(--ink)}
+  /* story rings: the one familiar brand gradient, used only here */
+  .story{width:58px;height:58px;border-radius:50%;padding:2.5px;background:var(--ring);flex:none}
+  .story>span{display:block;width:100%;height:100%;border-radius:50%;border:2px solid var(--surf);background-size:cover;background-position:center;background-color:#d9d9d9}
+  .storyrow{display:flex;gap:14px;overflow:hidden;padding:4px 2px 2px}
+  .storyrow .st{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;color:var(--ink);flex:none}
+  /* mobile chrome */
+  .igtop{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-bottom:1px solid var(--ln);background:var(--surf)}
+  .igtop svg{width:22px;height:22px;stroke:var(--ink);stroke-width:1.8;fill:none}
+  .igtab{display:flex;justify-content:space-around;align-items:center;padding:10px 0 11px;border-top:1px solid var(--ln);background:var(--surf);position:absolute;bottom:0;left:0;right:0}
+  .igtab svg{width:23px;height:23px;stroke:var(--ink);stroke-width:1.8;fill:none}
+  .igtab svg.on{fill:var(--ink)}
+  /* grid of photos (mobile + web share this) */
+  .iggrid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+  .iggrid .cell{position:relative;aspect-ratio:1;background-size:cover;background-position:center;background-color:#ededed;overflow:hidden;cursor:pointer}
+  .iggrid .cell .ov{position:absolute;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;gap:18px;color:#fff;font-weight:600;font-size:13px;opacity:0;transition:opacity .22s var(--e-out)}
+  @media(hover:hover){.iggrid .cell:hover .ov{opacity:1}}
+  .iggrid .cell .ov span{display:inline-flex;align-items:center;gap:5px}
+  .iggrid .cell .ov svg{width:16px;height:16px;fill:#fff}
+  .iggrid .cell .badge{position:absolute;top:6px;right:6px;width:16px;height:16px;opacity:.95}
+  /* buttons */
+  .igbtn{display:block;background:var(--pri);color:#fff;font-weight:600;font-size:14px;text-align:center;padding:9px 14px;border-radius:9px;cursor:pointer;border:none;transition:filter .15s var(--e-out),transform .15s var(--e-out)}
+  .igbtn:hover{filter:brightness(.95)} .igbtn:active{transform:translateY(1px)}
+  .igbtn.sec{background:transparent;color:var(--ink);border:1px solid var(--ln)}
+  .igbtn.sec:hover{background:var(--ln2);filter:none}
+  .igbtn:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+  /* profile header (mobile) */
+  .prof{display:flex;align-items:center;gap:20px;padding:14px 14px 6px}
+  .prof .avatar{width:72px;height:72px;border-radius:50%;background:var(--ring);padding:2.5px;flex:none}
+  .prof .avatar span{display:block;width:100%;height:100%;border-radius:50%;border:2px solid var(--surf);background-size:cover;background-position:center;background-color:#d9d9d9}
+  .prof .stats{display:flex;gap:20px}
+  .prof .stats div{font-size:13px;color:var(--mut);text-align:center;line-height:1.3}
+  .prof .stats b{display:block;font-weight:700;color:var(--ink);font-size:15px}
+  .bioline{padding:2px 14px 12px;font-size:13px;color:var(--ink)}
+  .bioline .h{font-weight:600}
+  /* IG post / single photo */
+  .igpost .ph-head{display:flex;align-items:center;gap:10px;padding:10px 12px}
+  .igpost .ph-head .av{width:32px;height:32px;border-radius:50%;background:var(--ring);padding:2px;flex:none}
+  .igpost .ph-head .av span{display:block;width:100%;height:100%;border-radius:50%;border:2px solid #fff;background-size:cover;background-color:#ccc}
+  .igpost .actions{display:flex;gap:16px;padding:10px 12px 6px;align-items:center}
+  .igpost .actions svg{width:24px;height:24px;stroke:var(--ink);stroke-width:1.9;fill:none}
+  .igpost .actions .sp{margin-left:auto}
+  .igpost .heart{stroke:#ED4956!important;fill:#ED4956!important}
+  .heartpop{position:absolute;top:50%;left:50%;width:96px;height:96px;transform:translate(-50%,-50%) scale(0);opacity:0;pointer-events:none;fill:#fff;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
+  .heartpop.go{animation:heartpop .9s var(--e-out)}
+  @keyframes heartpop{0%{transform:translate(-50%,-50%) scale(0);opacity:0}15%{transform:translate(-50%,-50%) scale(1.15);opacity:.95}30%{transform:translate(-50%,-50%) scale(.92)}70%{opacity:.95}100%{transform:translate(-50%,-50%) scale(1.15);opacity:0}}
+  /* web (IG desktop) frames */
+  .webprofile{padding:26px 28px}
+  .webhead{display:flex;gap:56px;align-items:center;padding:0 0 26px;border-bottom:1px solid var(--ln);margin-bottom:20px}
+  .webhead .bigav{width:132px;height:132px;border-radius:50%;background:var(--ring);padding:4px;flex:none}
+  .webhead .bigav span{display:block;width:100%;height:100%;border-radius:50%;border:4px solid var(--surf);background-size:cover;background-position:center;background-color:#d9d9d9}
+  .webhead .wname{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .webhead .wname h5{margin:0;font-size:20px;font-weight:500;color:var(--ink)}
+  .webhead .wstats{display:flex;gap:34px;margin:18px 0;font-size:15px;color:var(--ink)}
+  .webhead .wstats b{font-weight:700}
+  .postmodal{display:grid;grid-template-columns:1.25fr .75fr}
+  .postmodal .pm-photo{background:#000;background-size:cover;background-position:center;min-height:420px}
+  .postmodal .pm-side{display:flex;flex-direction:column;border-left:1px solid var(--ln);background:var(--surf)}
+  @media(max-width:620px){.postmodal{grid-template-columns:1fr}.postmodal .pm-photo{min-height:280px}.webhead{gap:24px}.webhead .bigav{width:88px;height:88px}}
+
+  /* ===== Gallery variations (same familiar family) ===== */
+  /* Pinterest: masonry columns of rounded pins, varied orientation, save on hover */
+  .masonry{column-count:2;column-gap:7px;padding:10px 12px}
+  .masonry .pcard{break-inside:avoid;margin:0 0 7px;border-radius:15px;overflow:hidden;position:relative;background:#ededed;background-size:cover;background-position:center;display:block}
+  .masonry .pcard .save{position:absolute;top:7px;right:7px;background:var(--pri);color:#fff;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;opacity:0;transform:translateY(-3px);transition:opacity .2s var(--e-out),transform .2s var(--e-out)}
+  @media(hover:hover){.masonry .pcard:hover .save{opacity:1;transform:none}}
+  .masonry.web{column-count:4;column-gap:10px;padding:0}
+  .masonry.web .pcard{margin-bottom:10px;border-radius:18px}
+  /* Google Photos: justified rows grouped by moment, tight gaps, select affordance */
+  .gphead{font-size:12px;font-weight:600;color:var(--ink);padding:11px 12px 6px;display:flex;justify-content:space-between;align-items:center}
+  .gphead .d{color:var(--mut);font-weight:400;font-size:11px}
+  .jrow{display:flex;gap:2px;padding:0 2px 2px}
+  .jrow .jcell{height:82px;background:#ededed;background-size:cover;background-position:center;position:relative;flex:none}
+  .jrow .jcell .sel{position:absolute;top:5px;left:5px;width:15px;height:15px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.15);box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+  .jrow .jcell .selon{background:var(--pri)}
+  /* Editorial / filmstrip: one large feature + a horizontal strip */
+  .editorial .feat{width:100%;height:214px;background:#000;background-size:cover;background-position:center;position:relative}
+  .editorial .feat .tagchip{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:600;padding:5px 11px;border-radius:999px;backdrop-filter:blur(3px)}
+  .editorial .ecap{padding:12px 14px 6px}
+  .filmstrip{display:flex;gap:7px;overflow:hidden;padding:4px 12px 14px}
+  .filmstrip .fcell{width:70px;height:70px;border-radius:11px;background:#ededed;background-size:cover;background-position:center;flex:none}
+  .filmstrip .fcell.on{outline:2px solid var(--pri);outline-offset:2px}
+  .vlead{display:flex;align-items:baseline;gap:8px;margin:2px 0 2px}
+  .vlead b{font-size:13px;color:var(--ink)} .vlead span{font-size:11.5px;color:var(--mut)}
+
+  /* ===== Expanded per-variation screen sets ===== */
+  .ph2{background-size:cover;background-position:center;background-color:#ededed}
+  /* accent scope per variation (one override, cascades to .igbtn, spinners, chips) */
+  .vpin{--pri:#E60023} .vgph{--pri:#1A73E8} .ved{--pri:#111111}
+  .ved .eserif{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+  .varhead{display:flex;align-items:center;gap:11px;margin:42px 0 2px}
+  .varhead .n{font-family:var(--mono);font-size:12px;color:#fff;border-radius:7px;padding:3px 10px;font-weight:700}
+  .vpin .varhead .n{background:#E60023} .vgph .varhead .n{background:#1A73E8} .ved .varhead .n{background:#111}
+  .varhead h2{margin:0;border:0;padding:0}
+  .searchpill{flex:1;display:flex;align-items:center;gap:7px;background:var(--ln2);border-radius:999px;padding:7px 12px;color:var(--mut);font-size:12px;margin-left:10px}
+  .searchpill svg{width:15px;height:15px;stroke:var(--mut);stroke-width:2;fill:none}
+  /* google bottom nav + people chips + viewer */
+  .gnav{display:flex;justify-content:space-around;align-items:center;padding:8px 0 10px;border-top:1px solid var(--ln);background:var(--surf);position:absolute;bottom:0;left:0;right:0;font-size:10px;color:var(--mut)}
+  .gnav .it{display:flex;flex-direction:column;align-items:center;gap:3px}
+  .gnav .it.on{color:var(--pri)}
+  .gnav svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;fill:none}
+  .pchips{display:flex;gap:10px;padding:12px}
+  .pchip{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10px;color:var(--mut)}
+  .pchip .ph2{width:42px;height:42px;border-radius:50%;border:1px solid var(--ln)}
+  .gview{position:absolute;inset:0;background:#0b0b0b;color:#fff;display:flex;flex-direction:column}
+  .gview .gbar{display:flex;align-items:center;gap:16px;padding:12px 14px}
+  .gview .gbar svg{width:21px;height:21px;stroke:#fff;stroke-width:1.8;fill:none}
+  /* pinterest closeup + editorial cover/stack */
+  .pincloseup{border-radius:0 0 0 0;overflow:hidden}
+  .cover{position:absolute;inset:0}
+  .cover .scrim{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.05) 55%,rgba(0,0,0,.4))}
+  .cover .ct{position:absolute;left:18px;right:18px;bottom:22px;color:#fff}
+  .estack .ephoto{width:100%;margin-bottom:3px}
+  .chaptag{font-family:Georgia,serif;font-style:italic;font-size:12px;color:var(--mut);padding:10px 14px 4px}
+
+  /* ===== IG story highlights (group events / moments) ===== */
+  .hlcap{font-weight:600;font-size:11.5px;color:var(--mut);padding:2px 14px 0}
+  .highlights{display:flex;gap:16px;padding:8px 14px 14px;overflow:hidden}
+  .hl{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--ink);flex:none}
+  .hl .hlc{width:58px;height:58px;border-radius:50%;padding:3px;border:1px solid var(--ln);box-sizing:border-box;background:var(--surf)}
+  .hl .hlc > span{display:block;width:100%;height:100%;border-radius:50%;background-size:cover;background-position:center;background-color:#ddd}
+  .hl .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62px}
+  .hl.add .hlc{display:grid;place-items:center;color:var(--mut);font-size:24px;font-weight:300;line-height:1}
+  .webprofile .highlights{padding:6px 0 22px;gap:26px;border-bottom:1px solid var(--ln);margin-bottom:20px}
+  .webprofile .hl .hlc{width:70px;height:70px}
+  .webprofile .hlcap{padding:0}
+
+  /* ===== IG web photo modal (dim backdrop, centered card, photo + side rail) ===== */
+  .modalbg{background:#1a1a1a;padding:26px 24px;display:flex;justify-content:center}
+  .igmodal{display:grid;grid-template-columns:minmax(0,1fr) 330px;width:100%;max-width:840px;background:#fff;border-radius:6px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .igmodal .mphoto{background:#000;background-size:cover;background-position:center;min-height:468px}
+  .igmodal .mside{display:flex;flex-direction:column;border-left:1px solid var(--ln);background:var(--surf);min-width:0}
+  .igmodal .mhead{display:flex;align-items:center;gap:10px;padding:13px 14px;border-bottom:1px solid var(--ln)}
+  .igmodal .mhead .av{width:34px;height:34px;border-radius:50%;background:var(--ring);padding:2px;flex:none}
+  .igmodal .mhead .av > span{display:block;width:100%;height:100%;border-radius:50%;border:2px solid #fff;background-size:cover;background-color:#ccc}
+  .igmodal .mbody{flex:1;padding:14px;font-size:13px;display:flex;flex-direction:column;gap:13px;overflow:hidden}
+  .igmodal .cmt{display:flex;gap:9px;line-height:1.35}
+  .igmodal .cmt .ca{width:27px;height:27px;border-radius:50%;background-size:cover;background-color:#ddd;flex:none}
+  .igmodal .macts{display:flex;gap:16px;align-items:center;padding:11px 14px 4px;border-top:1px solid var(--ln)}
+  .igmodal .macts svg{width:24px;height:24px;stroke:var(--ink);stroke-width:1.9;fill:none}
+  .igmodal .macts .sp{margin-left:auto}
+  .igmodal .macts .heart{stroke:#ED4956;fill:#ED4956}
+  @media(max-width:620px){.igmodal{grid-template-columns:1fr}.igmodal .mphoto{min-height:300px}}
+
+  /* QR share (host) */
+  .qr{background:#fff;border:1px solid var(--ln);border-radius:12px;background-size:cover;background-position:center;position:relative;padding:8px;box-sizing:border-box}
+  .qr svg{display:block;width:100%;height:100%}
+
+  /* ============ Printable QR poster section ============ */
+  .poster-row{display:flex;gap:36px;flex-wrap:wrap;justify-content:center;margin:20px 0 8px}
+  .poster-col{display:flex;flex-direction:column;align-items:center;gap:10px;flex:none}
+  .poster-col-label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  /* A4 at 96dpi ≈ 794×1123px; displayed at 50% = 397×562 */
+  .pr-poster{width:397px;height:562px;background:#fff;border:1px solid rgba(0,0,0,.08);box-shadow:0 1px 3px rgba(0,0,0,.08),0 4px 24px rgba(0,0,0,.14);display:flex;flex-direction:column;overflow:hidden;position:relative;border-radius:3px}
+  .pr-cover-zone{flex:0 0 55%;background:#d4c5b5;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  .pr-cover-ph{width:100%;height:100%;background:linear-gradient(135deg,#e8ddd2 0%,#c9b8a8 40%,#a89483 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;color:#7a6558}
+  .pr-cover-ph svg{opacity:.45}
+  .pr-cover-ph span{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.6}
+  .pr-privacy-badge{position:absolute;top:11px;right:11px;background:rgba(0,0,0,.55);color:#fff;font-family:system-ui,sans-serif;font-size:8px;padding:3px 7px;border-radius:4px;letter-spacing:.04em;text-transform:uppercase}
+  .pr-gradient-cover{flex:0 0 55%;background:linear-gradient(160deg,#2d1b69 0%,#7b2d8b 50%,#c94080 100%);display:flex;align-items:flex-end;justify-content:flex-start;padding:20px 24px;position:relative}
+  .pr-info-band{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:17px 24px 15px;background:#fff}
+  .pr-event-name{font-size:19px;font-weight:700;color:#1a1a1a;text-align:center;line-height:1.25;letter-spacing:-.01em;font-family:Georgia,serif}
+  .pr-event-meta{font-family:system-ui,sans-serif;font-size:10px;color:#888;text-align:center;letter-spacing:.05em;text-transform:uppercase;margin-top:3px}
+  .pr-qr-wrap{display:flex;flex-direction:column;align-items:center;gap:7px}
+  .pr-qr-box{width:88px;height:88px;background:#fff;border:2px solid #1a1a1a;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+  .pr-qr-box::before{content:'';position:absolute;inset:5px;background-image:repeating-linear-gradient(0deg,#1a1a1a 0px,#1a1a1a 4px,transparent 4px,transparent 9px),repeating-linear-gradient(90deg,#1a1a1a 0px,#1a1a1a 4px,transparent 4px,transparent 9px);opacity:.12}
+  .pr-qr-box::after{content:'QR';font-family:system-ui,sans-serif;font-size:9px;color:#888;letter-spacing:.1em;position:relative;z-index:1}
+  .pr-cta{font-family:system-ui,sans-serif;font-size:10px;color:#555;text-align:center;letter-spacing:.04em;text-transform:uppercase}
+  .pr-logo-strip{font-family:system-ui,sans-serif;font-size:8px;color:#bbb;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid #eee;padding-top:7px;width:100%;text-align:center}
+  .pr-event-name-overlay{color:#fff;font-size:22px;font-weight:700;line-height:1.2;letter-spacing:-.01em;text-shadow:0 2px 8px rgba(0,0,0,.3);font-family:Georgia,serif}
+  .pr-event-meta-overlay{font-family:system-ui,sans-serif;color:rgba(255,255,255,.72);font-size:10px;letter-spacing:.06em;text-transform:uppercase;margin-top:3px}
+  .pr-annot{max-width:397px;background:#fff8e1;border:1px solid #ffe082;border-radius:6px;padding:12px 14px;font-family:system-ui,sans-serif;font-size:11.5px;color:#555;line-height:1.6}
+  .pr-annot strong{color:#333}
+  .pr-annot ul{padding-left:15px;margin-top:5px}
+  .pr-annot .privacy-warn{color:#c0392b;font-weight:600}
+  @media(max-width:900px){.pr-poster{width:320px;height:453px}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"><link href="https://api.fontshare.com/v2/css?f[]=clash-display@500,600,700&display=swap" rel="stylesheet">
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <p class="kicker">Design System &amp; Mockups · BetterSaaS Labs</p>
+    <h1>Face-Match Photo Gallery Design</h1>
+    <p class="sub">The finalised <b>Google Photos</b> design system (justified moment-grouped grids, search-first event page, people &amp; event grouping, dark photo viewer) shown end to end across mobile, web and the host console, with the earlier direction explorations and the per-screen Section Design specs kept below. Companion to the <a href="https://app-face-gallery-plan.betterflights.app">architecture plan</a> (PRD + HLD).</p>
+  </header>
+
+    <div class="subtabbar" role="tablist">
+      <button class="subtab active" data-sub="sub-designsystem">Design System</button>
+      <button class="subtab" data-sub="sub-mockups">Mockups</button>
+      <button class="subtab" data-sub="sub-section">Section Design</button>
+      <button class="subtab" disabled>Export · soon</button>
+    </div>
+
+    <div class="subpanel active" id="sub-designsystem">
+      <div class="card" style="border-color:rgba(240,108,108,.35);background:rgba(240,108,108,.06);font-size:13.5px">
+        <b class="b-red">Direction: familiar over flashy → Google Photos.</b> Earlier passes went from AI slop (clone indigo→fuchsia, Inter-only, centered three-card clones) to a festive "Celebration" theme, then to a set of familiar social directions (Instagram, Pinterest, editorial). After review the finalised direction is <b>Google Photos</b>: justified moment-grouped grids, a search-first event page, people &amp; event grouping, and a dark photo viewer, because it reads as professional and trustworthy and scales to thousands of photos. The full set is in the Mockups tab; the earlier Instagram, Pinterest and editorial directions were exploration and have been removed so only Google Photos remains. unslop craft rules and Design OS process still apply.
+      </div>
+
+      <h2 style="margin-top:28px">Brand &amp; tone</h2>
+      <p class="lede"><b>Familiar, not flashy.</b> The product earns trust by looking like something people already use every day. The finalised system follows <b>Google Photos</b>: justified rows grouped by moment, a search-first event page, people &amp; event grouping, and a dark full-screen viewer. Clean neutral chrome, system type, one accent in Google blue (<code style="color:var(--mut)">#1A73E8</code>), and the photographs carry all the colour. The festive and social explorations were earlier passes.</p>
+
+      <h2 style="margin-top:28px">Palette <span class="tag decided">Google Photos</span></h2>
+      <p class="lede">One system, one accent. Google blue for the single primary action and the one number that needs attention; everything else is neutral so the photographs carry all the colour. Verified AA.</p>
+      <div class="preview" style="background:#FFFFFF;border:1px solid #DBDBDB">
+        <div style="font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#202124;font-size:24px;font-weight:600;letter-spacing:-.01em">48 photos of you</div>
+        <div style="color:#5F6368;font-size:14px;margin:6px 0 14px">Justified rows grouped by moment, searchable, instantly familiar. Neutral chrome, one blue accent, photos lead.</div>
+        <span style="display:inline-block;background:#1A73E8;color:#fff;font-weight:600;font-size:13px;padding:9px 16px;border-radius:8px">Find my photos</span>
+        <span style="font-family:ui-monospace,monospace;color:#5F6368;font-size:12px;margin-left:14px">1,284 photos · 96% matched</span>
+      </div>
+      <div class="swrow">
+        <div class="swatch"><div class="chip" style="background:#FFFFFF;border-bottom:1px solid #DBDBDB"></div><div class="meta"><b>Surface</b><span>#FFFFFF</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#F1F3F4"></div><div class="meta"><b>Canvas</b><span>#F1F3F4</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#DADCE0"></div><div class="meta"><b>Hairline</b><span>#DADCE0</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#1A73E8"></div><div class="meta"><b>Accent</b><span>#1A73E8 blue</span></div></div>
+      </div>
+      <div class="swrow" style="margin-top:10px">
+        <div class="swatch"><div class="chip" style="background:#202124"></div><div class="meta"><b>Ink</b><span>#202124</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#5F6368"></div><div class="meta"><b>Muted</b><span>#5F6368</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#0B0B0B"></div><div class="meta"><b>Viewer stage</b><span>#0B0B0B</span></div></div>
+        <div class="swatch"><div class="chip" style="background:#1E8E3E"></div><div class="meta"><b>Status · ok</b><span>#1E8E3E</span></div></div>
+      </div>
+      <p class="cap" style="text-align:left">Type: system UI stack (Roboto / -apple-system). Tabular-nums for counts. Elevation via hairline borders + surface steps, not shadow stacks. The photo viewer runs on a near-black stage so images carry every bit of colour.</p>
+
+      <h2 style="margin-top:28px">Anti-slop checklist (7 pillars)</h2>
+      <div class="grid g2">
+        <div class="card"><ul class="clean" style="font-size:13.5px">
+          <li><b>Colour:</b> dropped the clone indigo→fuchsia gradient; one intentional accent per archetype; WCAG AA+ verified.</li>
+          <li><b>Type:</b> real pairing (serif/grotesk or mono/grotesk), tabular-nums for counts, tracked uppercase labels, not Inter-everywhere.</li>
+          <li><b>Layout:</b> no centered three-card clone; asymmetric editorial grid; capped reading measure.</li>
+          <li><b>Surface:</b> removed decorative blur blobs + glassmorphism; dark elevation via hairline borders, not shadow stacks.</li>
+        </ul></div>
+        <div class="card"><ul class="clean" style="font-size:13.5px">
+          <li><b>Copy:</b> concrete outcomes, none of the usual hype filler (unleash, supercharge, and the like), no emoji-as-icon.</li>
+          <li><b>Interaction:</b> real focus rings, full hover/active/disabled, ≥44px targets, <code>prefers-reduced-motion</code>, no <code>transition-all</code>.</li>
+          <li><b>Tokens:</b> Canvas → Surface-1 → Surface-2 → Interactive → Border order, with explicit dark/light companions.</li>
+          <li><b>Enforcement:</b> dev installs unslop as an Agent Skill and gates CI at <code>--fail-under 95</code> on the chosen preset.</li>
+        </ul></div>
+      </div>
+
+      <h2 style="margin-top:28px">Typography</h2>
+      <div class="card">
+        <div style="font-family:var(--sans)">
+          <div style="font-size:36px;font-weight:700;letter-spacing:-.02em;line-height:1.1">Find your photos</div>
+          <div style="color:var(--faint);font-family:var(--mono);font-size:11px;margin-bottom:14px">Display · Roboto / system 700 · 36/1.1 · -2% tracking</div>
+          <div style="font-size:22px;font-weight:600">Everyone who was there, one selfie away</div>
+          <div style="color:var(--faint);font-family:var(--mono);font-size:11px;margin-bottom:14px">H2 · Roboto / system 600 · 22/1.3</div>
+          <div style="font-size:16px;color:var(--muted);max-width:560px">Body copy sits at 16px with a 1.55 line height for comfortable reading on phones. We use the system UI stack (Roboto / -apple-system) across the UI and a monospace face only for codes, tokens, and IDs.</div>
+          <div style="color:var(--faint);font-family:var(--mono);font-size:11px;margin-top:4px">Body · Roboto / system 400 · 16/1.55 · Small 14 · Caption 12</div>
+        </div>
+      </div>
+
+      <h2 style="margin-top:28px">Tokens</h2>
+      <div class="grid g3">
+        <div class="card"><h4 style="margin:0 0 8px">Spacing (4-base)</h4>
+          <div class="token"><span class="box" style="width:4px;height:12px"></span>4</div>
+          <div class="token"><span class="box" style="width:8px;height:12px"></span>8</div>
+          <div class="token"><span class="box" style="width:16px;height:12px"></span>16</div>
+          <div class="token"><span class="box" style="width:24px;height:12px"></span>24</div>
+          <div class="token"><span class="box" style="width:32px;height:12px"></span>32</div>
+          <div class="token"><span class="box" style="width:48px;height:12px"></span>48</div>
+        </div>
+        <div class="card"><h4 style="margin:0 0 8px">Radius</h4>
+          <div class="token"><span class="box" style="width:26px;height:26px;border-radius:6px"></span>sm 6</div>
+          <div class="token"><span class="box" style="width:26px;height:26px;border-radius:10px"></span>md 10</div>
+          <div class="token"><span class="box" style="width:26px;height:26px;border-radius:14px"></span>lg 14</div>
+          <div class="token"><span class="box" style="width:26px;height:26px;border-radius:999px"></span>full</div>
+        </div>
+        <div class="card"><h4 style="margin:0 0 8px">Elevation &amp; motion</h4>
+          <p class="muted" style="font-size:13px;margin:0 0 6px">Shadows: subtle (cards), raised (dialogs/lightbox). Dark mode leans on borders + surface steps over shadow.</p>
+          <p class="muted" style="font-size:13px;margin:0">Motion: 150ms ease for hover/press, 250ms for dialogs; honour <code>prefers-reduced-motion</code>.</p>
+        </div>
+      </div>
+
+      <h2 style="margin-top:28px">Application shell</h2>
+      <p class="lede">Two shells, because we have two very different users: the <b>host</b> (manages collections/events on desktop) and the <b>guest</b> (finds their photos on a phone).</p>
+      <div class="fig">
+        <svg viewBox="0 0 840 320" role="img" aria-label="Application shell wireframes">
+          <!-- Host dashboard -->
+          <text x="20" y="22" fill="#5aa2ff" font-size="12" font-weight="700" font-family="monospace">HOST · desktop dashboard</text>
+          <rect x="20" y="34" width="470" height="264" rx="10" fill="#0f151c" stroke="#243040"/>
+          <rect x="20" y="34" width="120" height="264" rx="10" fill="#131a22" stroke="#243040"/>
+          <text x="36" y="58" fill="#93a1b0" font-size="10" font-family="monospace">Collections</text>
+          <text x="36" y="78" fill="#93a1b0" font-size="10" font-family="monospace">Events</text>
+          <text x="36" y="98" fill="#93a1b0" font-size="10" font-family="monospace">Billing</text>
+          <text x="36" y="118" fill="#93a1b0" font-size="10" font-family="monospace">Settings</text>
+          <rect x="150" y="46" width="328" height="26" rx="6" fill="#131a22" stroke="#243040"/>
+          <text x="162" y="63" fill="#93a1b0" font-size="10" font-family="monospace">top bar · account</text>
+          <rect x="356" y="50" width="116" height="18" rx="9" fill="#1A73E8"/>
+          <text x="414" y="63" fill="#fff" font-size="9.5" font-family="monospace" text-anchor="middle">+ Create event</text>
+          <rect x="150" y="82" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <rect x="262" y="82" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <rect x="374" y="82" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <rect x="150" y="162" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <rect x="262" y="162" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <rect x="374" y="162" width="104" height="70" rx="8" fill="#131a22" stroke="#243040"/>
+          <text x="162" y="255" fill="#5b6b7b" font-size="9.5" font-family="monospace">collection grid · ingest progress bars</text>
+          <!-- Guest mobile -->
+          <text x="560" y="22" fill="#45c777" font-size="12" font-weight="700" font-family="monospace">GUEST · mobile</text>
+          <rect x="560" y="34" width="120" height="264" rx="16" fill="#0f151c" stroke="#243040"/>
+          <rect x="574" y="50" width="92" height="40" rx="8" fill="#131a22" stroke="#243040"/>
+          <text x="620" y="74" fill="#93a1b0" font-size="9" font-family="monospace" text-anchor="middle">event name</text>
+          <circle cx="620" cy="130" r="26" fill="#131a22" stroke="#1A73E8" stroke-width="1.5"/>
+          <text x="620" y="133" fill="#1A73E8" font-size="9" font-family="monospace" text-anchor="middle">selfie</text>
+          <rect x="582" y="170" width="76" height="16" rx="8" fill="#1A73E8"/>
+          <text x="620" y="182" fill="#fff" font-size="8.5" font-family="monospace" text-anchor="middle">Find my photos</text>
+          <rect x="574" y="196" width="43" height="40" rx="6" fill="#131a22" stroke="#243040"/>
+          <rect x="623" y="196" width="43" height="40" rx="6" fill="#131a22" stroke="#243040"/>
+          <rect x="574" y="242" width="43" height="40" rx="6" fill="#131a22" stroke="#243040"/>
+          <rect x="623" y="242" width="43" height="40" rx="6" fill="#131a22" stroke="#243040"/>
+          <!-- Guest results note -->
+          <text x="700" y="22" fill="#93a1b0" font-size="11" font-family="monospace">Guest flow</text>
+          <text x="700" y="46" fill="#93a1b0" font-size="10.5">1 · open link / QR</text>
+          <text x="700" y="66" fill="#93a1b0" font-size="10.5">2 · consent + selfie</text>
+          <text x="700" y="86" fill="#93a1b0" font-size="10.5">3 · your photos grid</text>
+          <text x="700" y="106" fill="#93a1b0" font-size="10.5">4 · tap → lightbox</text>
+          <text x="700" y="126" fill="#93a1b0" font-size="10.5">5 · claim account</text>
+          <text x="700" y="160" fill="#5b6b7b" font-size="10" font-family="monospace">full-bleed, thumb-</text>
+          <text x="700" y="174" fill="#5b6b7b" font-size="10" font-family="monospace">first, sticky CTA</text>
+        </svg>
+        <p class="cap">Host dashboard (sidebar + collection grid with ingest progress) and the mobile guest flow (landing → selfie → results → lightbox → claim).</p>
+      </div>
+
+      <h2 style="margin-top:28px">Component inventory</h2>
+      <p class="lede">Assembled on shadcn/ui, not hand-rolled (see Plan → Design &amp; components). Each maps to a design-token-themed primitive.</p>
+      <div class="grid g3">
+        <div class="stat"><div class="lbl">Primitives</div><div class="note" style="margin-top:2px">shadcn/ui: Button, Dialog, Sheet, Tabs, Form, Input, Toast, DropdownMenu, Avatar, Progress, Badge. lucide icons.</div></div>
+        <div class="stat"><div class="lbl">Photo / capture</div><div class="note" style="margin-top:2px">Uppy (resumable upload), react-webcam (selfie), react-photo-album (grid), yet-another-react-lightbox (viewer).</div></div>
+        <div class="stat"><div class="lbl">Patterns</div><div class="note" style="margin-top:2px">Ingest progress bar, consent sheet, event join (code/QR), claim-account dialog, empty/loading/skeleton states.</div></div>
+      </div>
+
+      <div class="card" style="margin-top:14px;font-size:13.5px">
+        <b class="b-green">Where this sits in the Design OS flow:</b> colours/type/shell above are the <b>Design System</b> stage. <b>Section Design</b> (now populated in its own sub-tab) carries per-screen specs and sample data for every screen in Mockups. <b>Export</b> (a handoff package of themed shadcn components + tokens for dev) unlocks next.
+      </div>
+    </div><!-- /sub-designsystem -->
+
+    <div class="subpanel celeb" id="sub-mockups">
+      <div class="card" style="border-color:var(--ln);background:var(--surf);font-size:13.5px;color:var(--ink)">
+        <b style="color:var(--ink)">Finalised: Google Photos.</b> The selected direction leads this tab (mobile, web and host console); the earlier Instagram, Pinterest and editorial explorations have been removed so only Google Photos remains. Google Photos because it is instantly familiar and trustworthy and scales to thousands of photos: justified rows grouped by moment, a search-first event page, people &amp; event grouping across everything you attend, and a dark full-screen viewer. Clean neutral chrome (<code style="color:var(--mut)">#FAFAFA</code> surfaces, <code style="color:var(--mut)">#DBDBDB</code> hairlines), system type, one accent in Google blue (<code style="color:var(--mut)">#1A73E8</code>), photos carry all the colour.
+      </div>
+
+      <!-- ===== Showcase: a phone that loops the whole guest flow, live ===== -->
+      <div class="showcase vgph" id="showcase">
+        <div class="inner">
+          <div>
+            <div class="eyebrow">Finalised direction · Google Photos</div>
+            <h3 aria-label="Find yourself in 48 photos.">
+              <span class="word">Find</span> <span class="word">yourself</span>
+              <span class="word">in</span> <span class="word big">48&nbsp;photos.</span>
+            </h3>
+            <p class="copy">One selfie, and the whole event finds you, organised like Google Photos: grouped by moment, searchable, nothing to learn. This is the guest flow, playing live.</p>
+            <span class="igbtn" style="display:inline-block">Find my photos</span>
+            <div class="statline">
+              <div><div class="k" id="st-photos">0</div><div class="l">photos scanned</div></div>
+              <div><div class="k" id="st-match">0</div><div class="l">matched to you</div></div>
+              <div><div class="k" id="st-sec">0.0s</div><div class="l">to results</div></div>
+            </div>
+          </div>
+          <div class="stage">
+            <div class="steplabel" id="steplabel">1 · Event page</div>
+            <div class="demophone">
+              <div class="notch"></div>
+              <div class="demoscreen" id="demoscreen">
+                <!-- step 1: Google Photos event page -->
+                <div class="demostep active" data-step="0">
+                  <div class="igtop"><span class="wordmark" style="color:#1A73E8">PhotoFind</span><div class="searchpill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>Search people, moments</div></div>
+                  <div style="padding:12px 14px 3px;font-weight:700;font-size:18px">Priya &amp; Arjun</div>
+                  <div style="color:var(--mut);font-size:12px;padding:0 14px 8px">1,284 photos · 312 guests</div>
+                  <div style="padding:0 14px 8px"><span class="igbtn">Find my photos</span></div>
+                  <div class="hlcap">Moments</div>
+                  <div class="highlights" style="padding-bottom:10px">
+                    <div class="hl"><span class="hlc"><span class="ph2" data-w="84" data-h="84"></span></span><span class="lbl">Haldi</span></div>
+                    <div class="hl"><span class="hlc"><span class="ph2" data-w="85" data-h="85"></span></span><span class="lbl">Mandap</span></div>
+                    <div class="hl"><span class="hlc"><span class="ph2" data-w="86" data-h="86"></span></span><span class="lbl">Sangeet</span></div>
+                    <div class="hl"><span class="hlc"><span class="ph2" data-w="87" data-h="87"></span></span><span class="lbl">Reception</span></div>
+                  </div>
+                  <div class="gphead">Recent <span class="d">latest uploads</span></div>
+                  <div class="jrow"><div class="jcell" style="width:116px" data-w="400" data-h="280"></div><div class="jcell" style="width:74px" data-w="250" data-h="260"></div><div class="jcell" style="width:92px" data-w="300" data-h="260"></div></div>
+                </div>
+                <!-- step 2: selfie capture -->
+                <div class="demostep" data-step="1">
+                  <div style="position:absolute;inset:0;background:#000;color:#fff;padding:18px 16px;display:flex;flex-direction:column">
+                    <div style="font-weight:600;font-size:15px;text-align:center">New selfie</div>
+                    <div class="face" style="height:230px;margin-top:26px;background:#141414;border-color:var(--pri)"><span class="glow"></span><span class="ring"></span><span class="scanline"></span></div>
+                    <div style="text-align:center;font-size:11px;color:#b9b9b9;margin-top:16px" class="mono">● camera · liveness check on</div>
+                    <div style="margin-top:auto;display:flex;justify-content:center"><div style="width:58px;height:58px;border-radius:50%;border:4px solid #fff;background:var(--pri)"></div></div>
+                  </div>
+                </div>
+                <!-- step 3: matching -->
+                <div class="demostep" data-step="2">
+                  <div style="display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:60px">
+                    <div class="spin" style="width:62px;height:62px;border-radius:50%;border:3px solid var(--ln);border-top-color:var(--pri)"></div>
+                    <div style="font-weight:600;font-size:18px;margin-top:22px">Finding your photos</div>
+                    <div style="color:var(--mut);font-size:12.5px;margin:8px 0 20px">Matching your face across 1,284 photos.</div>
+                    <div class="bar" style="width:100%"><i id="demobar" style="background:var(--pri)"></i></div>
+                    <div class="mono" style="font-size:11px;color:var(--mut);margin-top:9px">matched <b id="demomatch" style="color:var(--pri)">0</b> so far</div>
+                  </div>
+                </div>
+                <!-- step 4: Google Photos results -->
+                <div class="demostep" data-step="3">
+                  <div class="igtop"><span style="font-weight:700;font-size:15px">48 photos of you</span>
+                    <div style="display:flex;gap:14px">
+                      <svg viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
+                      <svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+                    </div></div>
+                  <div class="gphead">Mandap <span class="d">morning</span></div>
+                  <div id="demotiles">
+                    <div class="jrow"><div class="jcell" style="width:116px" data-w="400" data-h="280"></div><div class="jcell" style="width:74px" data-w="250" data-h="260"></div><div class="jcell" style="width:92px" data-w="300" data-h="260"></div></div>
+                    <div class="jrow"><div class="jcell" style="width:82px" data-w="260" data-h="260"></div><div class="jcell" style="width:110px" data-w="380" data-h="270"></div><div class="jcell" style="width:90px" data-w="300" data-h="260"></div></div>
+                  </div>
+                  <div class="gnav">
+                    <div class="it on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Photos</div>
+                    <div class="it"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>Search</div>
+                    <div class="it"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></svg>Library</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="dots" id="dots"><b class="on"></b><b></b><b></b><b></b></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= GOOGLE PHOTOS · FINALISED DIRECTION ================= -->
+      <div class="vgph">
+      <div class="varhead"><span class="n">✓</span><h2>Google Photos direction</h2></div>
+      <p class="lede"><b>Finalised.</b> Justified rows grouped by moment, a search-first event page, people &amp; event grouping across everything you attend, and a dark full-screen viewer with photo info. Utility-led, instantly familiar, and it scales to thousands of photos without feeling heavy. Shown end to end: mobile, web, and the host console.</p>
+
+      <div style="font-weight:700;font-size:16px;margin:22px 0 8px">Mobile</div>
+      <div class="mockwrap">
+        <div class="mockcol"><div class="mocklab"><b>GP1</b> · Event page</div>
+          <div class="phone"><div class="notch"></div><div class="screen">
+            <div class="igtop"><span class="wordmark" style="color:#1A73E8">PhotoFind</span><div class="searchpill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>Search people, moments</div></div>
+            <div style="padding:12px 14px 3px;font-weight:700;font-size:18px">Priya &amp; Arjun</div>
+            <div style="color:var(--mut);font-size:12px;padding:0 14px 8px">1,284 photos · 312 guests</div>
+            <div style="padding:0 14px 8px"><span class="igbtn">Find my photos</span></div>
+            <div class="hlcap">Moments</div>
+            <div class="highlights" style="padding-bottom:10px">
+              <div class="hl"><span class="hlc"><span class="ph2" data-w="80" data-h="80"></span></span><span class="lbl">Haldi</span></div>
+              <div class="hl"><span class="hlc"><span class="ph2" data-w="81" data-h="81"></span></span><span class="lbl">Mandap</span></div>
+              <div class="hl"><span class="hlc"><span class="ph2" data-w="82" data-h="82"></span></span><span class="lbl">Sangeet</span></div>
+              <div class="hl"><span class="hlc"><span class="ph2" data-w="83" data-h="83"></span></span><span class="lbl">Reception</span></div>
+            </div>
+            <div class="gphead">Recent <span class="d">latest uploads</span></div>
+            <div class="jrow"><div class="jcell" style="width:116px" data-w="400" data-h="280"></div><div class="jcell" style="width:74px" data-w="250" data-h="260"></div><div class="jcell" style="width:92px" data-w="300" data-h="260"></div></div>
+            <div class="gnav">
+              <div class="it on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Photos</div>
+              <div class="it"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>Search</div>
+              <div class="it"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></svg>Library</div>
+            </div>
+          </div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP2</b> · Consent &amp; selfie</div>
+          <div class="phone"><div class="notch"></div><div class="screen" style="background:#000"><div style="position:absolute;inset:0;color:#fff;padding:16px;display:flex;flex-direction:column">
+            <div style="font-weight:600;font-size:15px;text-align:center">Take a selfie</div>
+            <div style="color:#b9b9b9;font-size:11.5px;text-align:center;margin:5px 0 2px">Matched once, then the scan is deleted.</div>
+            <div class="face" style="height:196px;margin-top:14px;background:#141414;border-color:var(--pri)"><span class="glow"></span><span class="ring"></span><span class="scanline"></span></div>
+            <label style="display:flex;gap:9px;align-items:flex-start;font-size:11px;color:#cfcfcf;margin:14px 2px 0"><span style="width:16px;height:16px;border-radius:4px;background:var(--pri);flex:none"></span><span>I agree to one-time face matching for this event. <u>Biometric policy</u></span></label>
+            <div style="margin-top:auto;display:flex;justify-content:center;padding-top:12px"><div style="width:56px;height:56px;border-radius:50%;border:4px solid #fff;background:var(--pri)"></div></div>
+          </div></div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP3</b> · Matching <span class="statepill load" style="margin:0">loading</span></div>
+          <div class="phone"><div class="notch"></div><div class="screen"><div style="padding:18px;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:76px">
+            <div class="spin" style="width:60px;height:60px;border-radius:50%;border:3px solid var(--ln);border-top-color:var(--pri)"></div>
+            <div style="font-weight:600;font-size:17px;margin-top:20px">Finding your photos</div>
+            <div style="color:var(--mut);font-size:12px;margin:7px 0 18px">Matching your face across 1,284 photos. A few seconds.</div>
+            <div class="bar" style="width:100%"><i style="width:64%;background:var(--pri)"></i></div>
+            <div class="mono" style="font-size:11px;color:var(--mut);margin-top:8px">matched 31 so far</div>
+          </div></div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP4</b> · Your photos</div>
+          <div class="phone"><div class="notch"></div><div class="screen">
+            <div class="igtop"><span style="font-weight:700;font-size:15px">48 photos of you</span>
+              <div style="display:flex;gap:14px"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></div></div>
+            <div class="gphead">Mandap <span class="d">morning</span></div>
+            <div class="jrow"><div class="jcell" style="width:116px" data-w="400" data-h="280"><span class="sel selon"></span></div><div class="jcell" style="width:72px" data-w="240" data-h="260"></div><div class="jcell" style="width:94px" data-w="300" data-h="260"></div></div>
+            <div class="jrow"><div class="jcell" style="width:82px" data-w="260" data-h="260"></div><div class="jcell" style="width:110px" data-w="380" data-h="270"></div><div class="jcell" style="width:90px" data-w="300" data-h="260"></div></div>
+            <div class="gphead">Reception <span class="d">evening</span></div>
+            <div class="jrow"><div class="jcell" style="width:94px" data-w="300" data-h="260"></div><div class="jcell" style="width:76px" data-w="250" data-h="260"></div><div class="jcell" style="width:112px" data-w="380" data-h="270"></div></div>
+            <div class="gnav">
+              <div class="it on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Photos</div>
+              <div class="it"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>Search</div>
+              <div class="it"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 12h18M3 17h18"/></svg>Library</div>
+            </div>
+          </div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP5</b> · Photo viewer</div>
+          <div class="phone"><div class="notch"></div><div class="screen"><div class="gview">
+            <div class="gbar"><span style="font-size:18px">&lsaquo;</span><div style="flex:1"></div>
+              <svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+            </div>
+            <div class="ph2" data-w="400" data-h="430" style="flex:1"></div>
+            <div style="background:#151515;padding:4px 2px 10px">
+              <div style="font-size:12px;color:#fff;padding:2px 12px 2px;font-weight:600">You are in this photo</div>
+              <div style="font-size:11px;color:#b9b9b9;padding:0 12px">Reception · Bengaluru · 6 Dec 2026, 8:42 PM</div>
+            </div>
+          </div></div></div>
+        </div>
+      </div>
+      <div class="mockwrap" style="margin-top:8px">
+        <div class="mockcol"><div class="mocklab"><b>GP6</b> · Your events · <span style="color:var(--pri)">personalised</span></div>
+          <div class="phone"><div class="notch"></div><div class="screen">
+            <div class="igtop"><span style="font-weight:700;font-size:15px">Riya Sharma</span><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></div>
+            <div class="gphead">Your events <span class="d">5 so far</span></div>
+            <div style="padding:0 12px">
+              <div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)"><span class="ph2" data-w="70" data-h="70" style="width:46px;height:46px;border-radius:10px"></span><div style="flex:1"><div style="font-weight:600;font-size:13px">Priya &amp; Arjun</div><div style="font-size:11px;color:var(--mut)">48 of you · 6 Dec</div></div><span style="color:var(--mut)">&rsaquo;</span></div>
+              <div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)"><span class="ph2" data-w="71" data-h="71" style="width:46px;height:46px;border-radius:10px"></span><div style="flex:1"><div style="font-weight:600;font-size:13px">Acme Offsite '26</div><div style="font-size:11px;color:var(--mut)">112 of you · Nov</div></div><span style="color:var(--mut)">&rsaquo;</span></div>
+              <div style="display:flex;gap:10px;align-items:center;padding:8px 0"><span class="ph2" data-w="72" data-h="72" style="width:46px;height:46px;border-radius:10px"></span><div style="flex:1"><div style="font-weight:600;font-size:13px">Diwali '26</div><div style="font-size:11px;color:var(--mut)">34 of you · Oct</div></div><span style="color:var(--mut)">&rsaquo;</span></div>
+            </div>
+          </div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP7</b> · Claim account</div>
+          <div class="phone"><div class="notch"></div><div class="screen"><div style="padding:22px 18px">
+            <div style="font-weight:700;font-size:19px">Keep your photos</div>
+            <div style="color:var(--mut);font-size:12.5px;margin:7px 0 18px">Save these 48 and get matched automatically in every event you attend.</div>
+            <div class="mono" style="font-size:10.5px;color:var(--mut);margin-bottom:5px;letter-spacing:.04em">EMAIL</div>
+            <div style="border:1px solid var(--ln);border-radius:9px;padding:11px;font-size:13px;color:var(--mut);background:var(--surf)">you@email.com</div>
+            <span class="igbtn" style="margin-top:14px">Create account</span>
+            <span class="igbtn sec" style="margin-top:9px">Maybe later</span>
+            <div style="font-size:11px;color:var(--mut);margin-top:14px">No password needed, we email a magic link.</div>
+          </div></div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP8</b> · Party mode</div>
+          <div class="phone"><div class="notch"></div><div class="screen"><div style="padding:18px">
+            <span style="display:inline-block;font-size:10.5px;font-weight:600;color:var(--pri);border:1px solid var(--pri);border-radius:6px;padding:3px 9px">SHARED EVENT</span>
+            <div style="font-weight:700;font-size:19px;margin-top:12px">Acme Offsite '26</div>
+            <div style="color:var(--mut);font-size:12.5px;margin:7px 0 16px">Everyone adds their shots to one shared library, then finds themselves.</div>
+            <span class="igbtn">Add my photos</span>
+            <span class="igbtn sec" style="margin-top:9px">Find me</span>
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--ln);font-size:12px;color:var(--mut)">
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px"><span>Uploading 23 photos</span><span class="mono" style="color:var(--pri)">18/23</span></div>
+              <div class="bar"><i style="width:78%;background:var(--pri)"></i></div>
+              <div class="mono" style="font-size:10.5px;margin-top:6px">host approves new photos before they appear</div>
+            </div>
+          </div></div></div>
+        </div>
+        <div class="mockcol"><div class="mocklab"><b>GP9</b> · No match <span class="statepill empty" style="margin:0">empty</span></div>
+          <div class="phone"><div class="notch"></div><div class="screen"><div style="padding:22px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:64px">
+            <div style="width:62px;height:62px;border-radius:50%;background:var(--ln2);display:grid;place-items:center"><svg viewBox="0 0 24 24" style="width:26px;height:26px;stroke:var(--mut);stroke-width:1.8;fill:none"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></div>
+            <div style="font-weight:700;font-size:18px;margin-top:18px">No photos yet</div>
+            <div style="color:var(--mut);font-size:12.5px;margin:9px 0 18px">We didn't find you in this set. New photos are still being added, we'll match them automatically.</div>
+            <span class="igbtn sec" style="width:100%">Retake selfie</span>
+            <span class="igbtn" style="width:100%;margin-top:9px">Notify me when found</span>
+          </div></div></div>
+        </div>
+      </div>
+
+      <div style="font-weight:700;font-size:16px;margin:26px 0 8px">Web</div>
+      <div class="mocklab" style="margin-bottom:6px"><b>GW1</b> · Gallery · web</div>
+      <div class="deskframe">
+        <div class="deskbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="mono" style="margin-left:8px;font-size:11px;color:var(--mut)">photofind.app/priya-arjun/you</span></div>
+        <div class="deskbody">
+          <div class="desknav">
+            <div class="wordmark" style="color:#1A73E8;margin:2px 4px 16px">PhotoFind</div>
+            <a class="on">Photos</a><a>Search</a><a>Sharing</a><a>Albums</a><a>Trash</a>
+          </div>
+          <div class="deskmain">
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px"><div class="searchpill" style="max-width:320px">Search people, moments, dates</div><div style="flex:1"></div><span class="igbtn" style="display:inline-block;padding:8px 14px">Download all</span></div>
+            <div class="gphead" style="padding-left:0">Reception <span class="d">6 Dec 2026 · evening · 22 of you</span></div>
+            <div class="jrow"><div class="jcell" style="width:198px;height:132px" data-w="400" data-h="270"><span class="sel selon"></span></div><div class="jcell" style="width:130px;height:132px" data-w="260" data-h="260"></div><div class="jcell" style="width:174px;height:132px" data-w="360" data-h="270"></div><div class="jcell" style="width:150px;height:132px" data-w="300" data-h="260"></div></div>
+            <div class="jrow"><div class="jcell" style="width:150px;height:132px" data-w="300" data-h="260"></div><div class="jcell" style="width:198px;height:132px" data-w="400" data-h="270"></div><div class="jcell" style="width:130px;height:132px" data-w="260" data-h="260"></div><div class="jcell" style="width:174px;height:132px" data-w="360" data-h="270"></div></div>
+            <div class="gphead" style="padding-left:0">Mandap <span class="d">6 Dec 2026 · morning · 14 of you</span></div>
+            <div class="jrow"><div class="jcell" style="width:174px;height:132px" data-w="360" data-h="270"></div><div class="jcell" style="width:150px;height:132px" data-w="300" data-h="260"></div><div class="jcell" style="width:198px;height:132px" data-w="400" data-h="270"></div><div class="jcell" style="width:130px;height:132px" data-w="260" data-h="260"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mocklab" style="margin:22px 0 6px"><b>GW2</b> · Photo view · web</div>
+      <div class="deskframe">
+        <div class="deskbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="mono" style="margin-left:8px;font-size:11px;color:var(--mut)">photofind.app/priya-arjun · viewing</span></div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;background:#0b0b0b;min-height:440px">
+          <div style="display:flex;flex-direction:column">
+            <div style="display:flex;align-items:center;gap:16px;padding:12px 16px;color:#fff"><span style="font-size:18px">&lsaquo;</span><div style="flex:1"></div>
+              <svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:#fff;stroke-width:1.8;fill:none"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+              <svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:#fff;stroke-width:1.8;fill:none"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
+              <svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:#fff;stroke-width:1.8;fill:none"><path d="M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z"/></svg>
+            </div>
+            <div class="ph2" data-w="600" data-h="560" style="flex:1;background-color:#000"></div>
+          </div>
+          <div style="background:#1c1c1c;color:#fff;padding:18px 16px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:12px">Info</div>
+            <div style="font-size:12px;color:#c8c8c8;line-height:1.7">6 December 2026<br>8:42 PM · Reception<br>Bengaluru, India</div>
+            <div style="font-size:12px;color:#fff;font-weight:600;margin:18px 0 6px">You are in this photo</div>
+            <div style="font-size:11px;color:#9a9a9a">Shared with 47 others. For privacy, the app never shows you who else a photo matched, only that you are in it.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="font-weight:700;font-size:16px;margin:26px 0 8px">Host console</div>
+      <div class="mocklab" style="margin-bottom:6px"><b>GH1</b> · Dashboard · events + ingest</div>
+      <div class="deskframe">
+        <div class="deskbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="mono" style="margin-left:8px;font-size:11px;color:var(--mut)">photofind.app/console/events</span></div>
+        <div class="deskbody">
+          <div class="desknav"><div class="wordmark" style="color:#1A73E8;margin:2px 4px 16px">PhotoFind</div><a class="on">Events</a><a>Collections</a><a>Guests</a><a>Billing</a><a>Settings</a></div>
+          <div class="deskmain">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px"><div style="font-weight:700;font-size:21px">Your events</div><span class="igbtn" style="display:inline-block;padding:9px 16px">+ Create event</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+              <div class="evcard"><div style="display:flex;justify-content:space-between"><div style="font-weight:700;font-size:14px">Priya &amp; Arjun</div><span style="font-size:10.5px;color:#1a7f37;border:1px solid #1a7f37;border-radius:6px;padding:2px 7px">live</span></div><div class="mono" style="font-size:11px;color:var(--mut);margin:4px 0 11px">1,284 photos · 312 guests · 96% matched</div><div class="bar"><i style="width:100%;background:#1a7f37"></i></div><div class="mono" style="font-size:10.5px;color:#1a7f37;margin-top:5px">processed · 100%</div><div style="margin-top:10px"><span class="igbtn sec" style="display:inline-block;padding:6px 13px;font-size:12px">Invite guests →</span></div></div>
+              <div class="evcard"><div style="display:flex;justify-content:space-between"><div style="font-weight:700;font-size:14px">Acme Offsite '26</div><span style="font-size:10.5px;color:var(--pri);border:1px solid var(--pri);border-radius:6px;padding:2px 7px">shared</span></div><div class="mono" style="font-size:11px;color:var(--mut);margin:4px 0 11px">6,470 photos · crowd uploads</div><div class="bar"><i style="width:42%;background:var(--pri)"></i></div><div class="mono" style="font-size:10.5px;color:var(--pri);margin-top:5px">ingesting · 42% · ~15 min left</div><div style="margin-top:10px"><span class="igbtn sec" style="display:inline-block;padding:6px 13px;font-size:12px">Invite guests →</span></div></div>
+              <div class="evcard"><div style="display:flex;justify-content:space-between"><div style="font-weight:700;font-size:14px">Mehta Reception</div><span style="font-size:10.5px;color:var(--mut);border:1px solid var(--ln);border-radius:6px;padding:2px 7px">draft</span></div><div class="mono" style="font-size:11px;color:var(--mut);margin:4px 0 11px">0 photos · share link off</div><div class="bar"><i style="width:0;background:var(--pri)"></i></div><div class="mono" style="font-size:10.5px;color:var(--mut);margin-top:5px">upload to begin</div><div style="margin-top:10px"><span class="igbtn sec" style="display:inline-block;padding:6px 13px;font-size:12px;opacity:.5">Invite (link off)</span></div></div>
+              <div class="evcard" style="border-style:dashed;display:grid;place-items:center;color:var(--mut);font-size:13px;min-height:92px">+ New event</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mocklab" style="margin:22px 0 6px"><b>GH2</b> · Collection detail · ingest, share &amp; moderation</div>
+      <div class="deskframe">
+        <div class="deskbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="mono" style="margin-left:8px;font-size:11px;color:var(--mut)">photofind.app/console/acme-offsite-26</span></div>
+        <div class="deskbody">
+          <div class="desknav"><div class="wordmark" style="color:#1A73E8;margin:2px 4px 16px">PhotoFind</div><a>Events</a><a class="on">Collections</a><a>Guests</a><a>Billing</a><a>Settings</a></div>
+          <div class="deskmain">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px"><div><div style="font-weight:700;font-size:20px">Acme Offsite '26</div><div class="mono" style="font-size:11px;color:var(--mut);margin-top:3px">shared event · code ACME-77 · link live</div></div><span class="igbtn" style="display:inline-block;padding:9px 16px">Invite guests →</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
+              <div class="evcard"><div class="mono" style="font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em">Photos</div><div style="font-weight:700;font-size:22px;margin-top:3px">6,470</div></div>
+              <div class="evcard"><div class="mono" style="font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em">Guests</div><div style="font-weight:700;font-size:22px;margin-top:3px">208</div></div>
+              <div class="evcard"><div class="mono" style="font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em">Awaiting review</div><div style="font-weight:700;font-size:22px;margin-top:3px;color:var(--pri)">12</div></div>
+            </div>
+            <div class="evcard"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div style="font-weight:700;font-size:13px">Ingest</div><span class="mono" style="font-size:11px;color:var(--pri)">42% · 2,718 / 6,470</span></div><div class="bar"><i style="width:42%;background:var(--pri)"></i></div><div class="mono" style="font-size:10.5px;color:var(--mut);margin-top:6px">~15 min left · faces detected on 2,610 · retries 3</div></div>
+            <div class="evcard" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div style="font-weight:700;font-size:13px">Moderation queue</div><span style="font-size:10.5px;color:var(--pri);border:1px solid var(--pri);border-radius:6px;padding:2px 7px">12 new</span></div>
+              <div class="moderow" style="display:grid;grid-template-columns:repeat(6,1fr);gap:7px"><div class="tile ph"></div><div class="tile ph"></div><div class="tile ph"></div><div class="tile ph"></div><div class="tile ph"></div><div class="tile ph"></div></div>
+              <div style="display:flex;gap:9px;margin-top:11px"><span class="igbtn" style="display:inline-block;padding:7px 15px">Approve all</span><span class="igbtn sec" style="display:inline-block;padding:7px 15px">Review each</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mocklab" style="margin:22px 0 6px"><b>GH3</b> · Share &amp; invite · QR + link</div>
+      <div class="deskframe">
+        <div class="deskbar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="mono" style="margin-left:8px;font-size:11px;color:var(--mut)">photofind.app/console/acme-offsite-26/share</span></div>
+        <div class="deskbody">
+          <div class="desknav"><div class="wordmark" style="color:#1A73E8;margin:2px 4px 16px">PhotoFind</div><a>Events</a><a>Collections</a><a class="on">Guests</a><a>Billing</a><a>Settings</a></div>
+          <div class="deskmain">
+            <div style="font-weight:700;font-size:20px;margin-bottom:4px">Invite guests</div>
+            <div style="color:var(--mut);font-size:12.5px;margin-bottom:18px;max-width:62ch">Reached from the <b>Invite guests</b> button on any event. Share the QR for people to scan, print it for the venue, or send the link directly, and the link unfurls with a cover photo you choose. Anyone who joins uploads a selfie and sees only their own photos.</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+              <div class="evcard" style="text-align:center;padding:22px 20px">
+                <div class="qr" data-url="https://photofind.app/acme-offsite-26" style="width:184px;height:184px;margin:0 auto 14px"></div>
+                <div style="font-weight:700;font-size:15px">Acme Offsite '26</div>
+                <div style="color:var(--mut);font-size:12px;margin-top:2px">Scan to find your photos · code <b style="color:var(--ink)">ACME-77</b></div>
+                <div style="display:flex;gap:9px;margin-top:16px;justify-content:center"><span class="igbtn" style="display:inline-block;padding:8px 16px">Download QR</span><span class="igbtn sec" style="display:inline-block;padding:8px 16px">Print poster</span></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="evcard">
+                  <div style="font-weight:600;font-size:13px;margin-bottom:9px">Or share the link</div>
+                  <div style="display:flex;gap:8px"><div class="mono" style="flex:1;border:1px solid var(--ln);border-radius:8px;padding:9px 11px;font-size:12px;color:var(--mut);background:var(--surf2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">photofind.app/acme-offsite-26</div><span class="igbtn" style="display:inline-block;padding:9px 15px">Copy</span></div>
+                  <div style="font-size:11px;color:var(--mut);margin-top:9px">Send to WhatsApp, email, or any chat. Short join code works too: <b style="color:var(--ink)">ACME-77</b>.</div>
+                </div>
+                <div class="evcard" style="padding:0;overflow:hidden">
+                  <div style="font-weight:600;font-size:13px;padding:12px 14px;border-bottom:1px solid var(--ln);display:flex;justify-content:space-between;align-items:center">Link preview <span class="igbtn sec" style="display:inline-block;padding:5px 11px;font-size:11px">Change cover</span></div>
+                  <div style="padding:12px 14px">
+                    <div style="border:1px solid var(--ln);border-radius:10px;overflow:hidden;max-width:300px">
+                      <svg viewBox="0 0 300 148" width="100%" height="148" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Branded default link cover: a fan of event photos" style="display:block">
+                        <defs><linearGradient id="lpcov" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F0FE"/><stop offset="1" stop-color="#F7FAFF"/></linearGradient></defs>
+                        <rect width="300" height="148" fill="url(#lpcov)"/>
+                        <circle cx="34" cy="26" r="3" fill="#EA4335"/><circle cx="270" cy="38" r="3.4" fill="#FBBC04"/><circle cx="52" cy="120" r="3" fill="#34A853"/><circle cx="22" cy="74" r="2.4" fill="#1A73E8"/><circle cx="283" cy="94" r="2.4" fill="#34A853"/><rect x="241" y="112" width="6" height="6" rx="1.5" fill="#1A73E8" transform="rotate(22 244 115)"/>
+                        <g transform="translate(96,84) rotate(-15)"><rect x="-33" y="-42" width="66" height="84" rx="7" fill="#fff" stroke="#DBDBDB"/><rect x="-27" y="-36" width="54" height="52" rx="4" fill="#D2E3FC"/><circle cx="0" cy="-12" r="9" fill="#9CB9E8"/><path d="M-16 16 C-16 2 16 2 16 16 Z" fill="#9CB9E8"/><rect x="-19" y="24" width="38" height="4.5" rx="2.2" fill="#EFEFEF"/></g>
+                        <g transform="translate(204,84) rotate(15)"><rect x="-33" y="-42" width="66" height="84" rx="7" fill="#fff" stroke="#DBDBDB"/><rect x="-27" y="-36" width="54" height="52" rx="4" fill="#CEEAD6"/><circle cx="0" cy="-12" r="9" fill="#9BCDAD"/><path d="M-16 16 C-16 2 16 2 16 16 Z" fill="#9BCDAD"/><rect x="-19" y="24" width="38" height="4.5" rx="2.2" fill="#EFEFEF"/></g>
+                        <g transform="translate(150,70)"><rect x="-37" y="-46" width="74" height="92" rx="8" fill="#fff" stroke="#DBDBDB"/><rect x="-30" y="-39" width="60" height="58" rx="5" fill="#FCE8E6"/><circle cx="0" cy="-14" r="11" fill="#F2B4AD"/><path d="M-18 19 C-18 3 18 3 18 19 Z" fill="#F2B4AD"/><rect x="-24" y="27" width="48" height="5" rx="2.5" fill="#EFEFEF"/><rect x="-24" y="36" width="30" height="4" rx="2" fill="#EFEFEF"/></g>
+                        <g transform="translate(246,32)" fill="#1A73E8"><path d="M0 -8 C1 -2 2 -1 8 0 C2 1 1 2 0 8 C-1 2 -2 1 -8 0 C-2 -1 -1 -2 0 -8 Z"/></g>
+                      </svg>
+                      <div style="padding:10px 12px;background:var(--surf)">
+                        <div style="font-weight:600;font-size:13px">Acme Offsite &#39;26 · find your photos</div>
+                        <div style="font-size:11.5px;color:var(--mut);margin-top:2px">Tap to get the photos you&#39;re in. One selfie, that&#39;s it.</div>
+                        <div style="font-size:10.5px;color:var(--mut);margin-top:6px;text-transform:uppercase;letter-spacing:.04em">photofind.app</div>
+                      </div>
+                    </div>
+                    <div style="font-size:11px;color:var(--mut);margin-top:9px">When the link is pasted into WhatsApp, iMessage or Slack, this is the preview others see. Shows a branded default cover until you pick an event photo (Open Graph image).</div>
+                  </div>
+                </div>
+                <div class="evcard" style="padding:0;overflow:hidden">
+                  <div style="font-weight:600;font-size:13px;padding:12px 14px;border-bottom:1px solid var(--ln)">Printable poster</div>
+                  <div style="background:var(--surf2);padding:18px;display:flex;justify-content:center">
+                    <div style="background:#fff;border:1px solid var(--ln);border-radius:10px;width:154px;padding:16px;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.06)">
+                      <svg viewBox="0 0 72 48" width="58" height="39" aria-hidden="true" style="display:block;margin:0 auto 9px">
+                        <rect x="6" y="13" width="60" height="29" rx="6" fill="#fff" stroke="#1A73E8" stroke-width="2.3"/>
+                        <path d="M26 13 L30 7 H42 L46 13 Z" fill="#fff" stroke="#1A73E8" stroke-width="2.3" stroke-linejoin="round"/>
+                        <circle cx="36" cy="28" r="10.5" fill="#EAF2FE" stroke="#1A73E8" stroke-width="2.3"/>
+                        <circle cx="36" cy="25" r="3.1" fill="#1A73E8"/>
+                        <path d="M30.5 33 C30.5 28 41.5 28 41.5 33 Z" fill="#1A73E8"/>
+                        <circle cx="58" cy="19" r="1.8" fill="#FBBC04"/>
+                      </svg>
+                      <div style="font-weight:700;font-size:13px">Find your photos</div>
+                      <div style="color:var(--mut);font-size:9.5px;margin:2px 0 10px">Acme Offsite '26</div>
+                      <div class="qr" data-url="https://photofind.app/acme-offsite-26" style="width:100px;height:100px;margin:0 auto"></div>
+                      <div style="font-size:8.5px;color:var(--mut);margin-top:10px;line-height:1.4">Scan with your camera<br>or visit photofind.app · code ACME-77</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div><!-- /vgph finalised -->
+
+      <!-- ===== Printable QR poster: two variants ===== -->
+      <div class="mocklab" style="margin:32px 0 4px"><b>GH3-P</b> · Printable QR poster · venue-ready</div>
+      <p class="lede" style="margin-bottom:18px">A4 print poster the host generates from the Share &amp; invite screen. <b>Cover image is host-chosen only</b> — venue shot, couple photo, or branded banner. Never auto-pulled from the guest photo stream (a printed poster is public and physical). Fallback when no cover is uploaded: Celebration gradient.</p>
+      <div class="poster-row">
+
+        <!-- Variant A: host-chosen cover image -->
+        <div class="poster-col">
+          <div class="poster-col-label">Variant A — host-chosen cover image</div>
+          <div class="pr-poster">
+            <div class="pr-cover-zone">
+              <div class="pr-cover-ph">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <path d="M21 15l-5-5L5 21"/>
+                </svg>
+                <span>Host-chosen cover image</span>
+              </div>
+              <div class="pr-privacy-badge">Host upload only</div>
+            </div>
+            <div class="pr-info-band">
+              <div>
+                <div class="pr-event-name">The Sharma Wedding</div>
+                <div class="pr-event-meta">December 6, 2026 · Mumbai</div>
+              </div>
+              <div class="pr-qr-wrap">
+                <div class="pr-qr-box" role="img" aria-label="QR code placeholder"></div>
+                <div class="pr-cta">Scan to find your photos</div>
+              </div>
+              <div class="pr-logo-strip">Powered by PhotoFind</div>
+            </div>
+          </div>
+          <div class="pr-annot" role="note" aria-label="Design annotation for Variant A">
+            <strong>Cover image source rules (dev constraint):</strong>
+            <ul>
+              <li>Source: host upload or host selection at event setup only</li>
+              <li class="privacy-warn">Never auto-pull from guest photo stream — poster is public/physical</li>
+              <li>Fallback if no image: Celebration gradient (Variant B) — not a guest photo</li>
+              <li>Audit field: <code style="font-family:monospace;font-size:11px">cover_image_source: "host_upload" | "default_fallback"</code></li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Variant B: fallback Celebration gradient -->
+        <div class="poster-col">
+          <div class="poster-col-label">Variant B — fallback gradient (no cover uploaded)</div>
+          <div class="pr-poster">
+            <div class="pr-gradient-cover">
+              <div>
+                <div class="pr-event-name-overlay">The Sharma<br>Wedding</div>
+                <div class="pr-event-meta-overlay">December 6, 2026 · Mumbai</div>
+              </div>
+            </div>
+            <div class="pr-info-band">
+              <div style="height:1px"></div>
+              <div class="pr-qr-wrap">
+                <div class="pr-qr-box" role="img" aria-label="QR code placeholder"></div>
+                <div class="pr-cta">Scan to find your photos</div>
+              </div>
+              <div class="pr-logo-strip">Powered by PhotoFind</div>
+            </div>
+          </div>
+          <div class="pr-annot" role="note" aria-label="Design annotation for Variant B">
+            <strong>When this renders:</strong>
+            <ul>
+              <li>Host has not uploaded a cover image yet</li>
+              <li>Celebration brand gradient — never a guest face</li>
+              <li>Event name + date move into the gradient band</li>
+            </ul>
+          </div>
+        </div>
+
+      </div><!-- /poster-row -->
+
+      <div class="card muted" style="font-size:13px;margin-top:18px;color:var(--mut)">
+        <b style="color:var(--ink)">Craft notes.</b> Finalised on the Google Photos grammar: justified rows grouped by moment, a search-first event page, Moments (event albums) and people/event grouping for personalisation, and a dark full-screen viewer with photo info. One accent (Google blue <code style="color:var(--mut)">#1A73E8</code>) on the primary action and the one number that needs attention. Neutral chrome, hairline borders, system type, tabular numerals for counts. Motion is restrained and purposeful: scroll-settle, a looping live demo, bars easing to value. Every screen has its empty / loading / error companion. Static mockups with placeholder photography; the build swaps in real event photos.
+      </div>
+    </div><!-- /sub-mockups -->
+
+    <div class="subpanel" id="sub-section">
+      <div class="card" style="border-color:rgba(69,199,119,.3);background:rgba(69,199,119,.06);font-size:13.5px">
+        <b class="b-green">Section Design (Design OS stage 3).</b> One spec per screen in the Mockups tab: its job, layout anatomy, the shadcn/ui components it assembles, representative sample data, every state it must handle, the copy voice, the unslop pillars it leans on, and its motion. This is the bridge from "how it looks" to "what dev builds", and the source for the Export handoff package. The screens map to the Mockups tab (guest mobile = GP1-GP10, web = GW1-GW2, host console = GH1-GH3); the visual system is Google Photos.
+      </div>
+
+      <h2 style="margin-top:24px">Guest screens (mobile)</h2>
+
+      <div class="spec"><div class="h"><span class="sid">GP1</span><h4>Event page</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>First touch from a link or QR. Establish the event, set the privacy expectation, and drive one action: find my photos.</dd>
+          <dt>Layout</dt><dd>Top bar (wordmark + search), title + stat row (photos / guests), primary CTA, a <b>Moments</b> row (event albums as story covers), then a Recent-photos preview grid, and a bottom nav (Photos / Search / Library).</dd>
+          <dt>Components</dt><dd class="k">Search field, Button (primary), highlight circles, justified grid, bottom tab bar.</dd>
+          <dt>States</dt><dd><span class="statepill ok">default</span><span class="statepill err">link expired / revoked</span><span class="statepill empty">not started yet</span></dd>
+          <dt>Copy</dt><dd>"Find my photos." Privacy promise ("one-time face match, then deleted") sits on the landing, not buried.</dd>
+          <dt>Motion</dt><dd>Moments settle in on load (stagger ≤60ms); CTA press 150ms.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP2</span><h4>Consent &amp; selfie</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Capture a reference selfie with explicit, logged biometric consent and a liveness check. Launch-blocking for GDPR/BIPA (PRD §7, HLD §11).</dd>
+          <dt>Layout</dt><dd>Dark camera screen: title, one-line reassurance, live camera frame (blue capture frame + guide ring), a required consent checkbox linking the full policy, and a round shutter.</dd>
+          <dt>Components</dt><dd class="k">react-webcam frame, Checkbox (required), shutter Button, Sheet for the policy, Toast on camera-permission denial.</dd>
+          <dt>States</dt><dd><span class="statepill empty">camera permission needed</span><span class="statepill load">capturing / liveness</span><span class="statepill err">no face / consent unchecked</span><span class="statepill ok">captured</span></dd>
+          <dt>Copy</dt><dd>"Matched once, then the scan is deleted. We never show it to anyone." Shutter disabled until consent is ticked.</dd>
+          <dt>Motion</dt><dd>Guide ring + scan sweep only while aligning; removed under reduced-motion. No success animation before the server confirms.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP3</span><h4>Matching (processing)</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Hold attention for the seconds between selfie and results; show progress honestly so a slow match never reads as a hang.</dd>
+          <dt>Layout</dt><dd>Centered spinner, headline, one explainer, a determinate progress bar with a live "matched N so far" count.</dd>
+          <dt>Components</dt><dd class="k">Progress (determinate when known, indeterminate otherwise), Skeleton for the grid behind.</dd>
+          <dt>States</dt><dd><span class="statepill load">scanning</span><span class="statepill ok">done → GP4</span><span class="statepill err">pipeline error / retry</span></dd>
+          <dt>Copy</dt><dd>"Matching your face across 1,284 photos. A few seconds." Count reassures, not a promise of final total.</dd>
+          <dt>Motion</dt><dd>Spinner 1 rotation/s; bar eases to each value (250ms). Reduced-motion: static bar + numeric count.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP4</span><h4>Your photos</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>The payoff: every photo the guest is in, organised the way Google Photos does it, with download and a route to claim.</dd>
+          <dt>Layout</dt><dd>Header (count + download/share), justified rows <b>grouped by moment</b> (Mandap / Reception) with date subheads and a select affordance, bottom nav. A persistent foot strip (&#8220;powered by [brand]&#8221; + a <b>Host your own event</b> CTA &#8594; GP10) is the viral acquisition surface, kept on every tier (HLD §5b).</dd>
+          <dt>Components</dt><dd class="k">Justified photo grid, section headers, selection checkbox, Button, Skeleton tiles while URLs resolve.</dd>
+          <dt>States</dt><dd><span class="statepill load">thumbnails resolving</span><span class="statepill ok">loaded</span><span class="statepill empty">no match → GP9</span><span class="statepill err">signed URL expired → refetch</span></dd>
+          <dt>Copy</dt><dd>"48 photos of you." Section labels are the moment names, not generic dates alone.</dd>
+          <dt>Motion</dt><dd>Tiles fade in as thumbnails arrive (staggered ≤4). Tap scales into GP5 (250ms).</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP5</span><h4>Photo viewer</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>View one photo full-res on a dark stage and act on it: share, download, star, see who is in it.</dd>
+          <dt>Layout</dt><dd>Near-black surface, top action bar (share / download / star / info), centered full-res, and a self-only "you are in this photo" line plus date/location beneath. <b>No other people are named or shown</b> (per-face privacy).</dd>
+          <dt>Components</dt><dd class="k">Lightbox, action bar, info line, DropdownMenu (report / remove-me).</dd>
+          <dt>States</dt><dd><span class="statepill load">full-res loading (thumb upscaled)</span><span class="statepill ok">loaded</span><span class="statepill err">download failed → retry</span></dd>
+          <dt>Copy</dt><dd>Info is factual: "Reception · Bengaluru · 6 Dec 2026, 8:42 PM." The viewer is only ever told that <b>they</b> are in the photo, never who else matched. Byte-level ACL per fetch.</dd>
+          <dt>Motion</dt><dd>Open/close 250ms; swipe tracks the finger; zoom transform-only. Reduced-motion: cross-fade.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP6</span><h4>People &amp; events (your profile)</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>The personalised home for a claimed account: the people a guest is often photographed with, and every event they have been found in. Drives the returning-user loop (PRD §8).</dd>
+          <dt>Layout</dt><dd>Header, then a "your events" list (event cover + name + count-of-you + date), each tappable to that event's grid. Deliberately shows <b>only the user's own event history</b>, never other people they appear with (that would leak identities across guests).</dd>
+          <dt>Components</dt><dd class="k">Face chips, event list rows, counts in tabular-nums.</dd>
+          <dt>States</dt><dd><span class="statepill ok">multiple events</span><span class="statepill empty">one event (prompt to share)</span><span class="statepill load">new match aggregating</span></dd>
+          <dt>Copy</dt><dd>"You've been found in 5 events." Grouping is the product's memory, framed as a benefit not surveillance.</dd>
+          <dt>Motion</dt><dd>List settles in on load; a new event animates in when a fresh match lands.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP7</span><h4>Claim account</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Convert an anonymous selfie session into a saved account so matches aggregate across events, the viral guest→host loop.</dd>
+          <dt>Layout</dt><dd>Benefit-led title, single email field, magic-link primary, low-commitment "Maybe later", no-password note.</dd>
+          <dt>Components</dt><dd class="k">Sheet, Input (email), Button, Toast on link sent.</dd>
+          <dt>States</dt><dd><span class="statepill ok">default</span><span class="statepill load">sending link</span><span class="statepill err">invalid email</span><span class="statepill empty">dismissed (stays anonymous)</span></dd>
+          <dt>Copy</dt><dd>"Keep your photos." "No password needed, we email a magic link." Never block the photos behind the claim.</dd>
+          <dt>Motion</dt><dd>Sheet rises 250ms; dismiss immediate.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP8</span><h4>Shared / party mode</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Crowd-sourced events: every attendee contributes into one shared library and finds themselves. Moderation is approve-first.</dd>
+          <dt>Layout</dt><dd>SHARED-EVENT chip, event title, two actions (Add my photos / Find me), a live upload block with per-batch progress and a "host approves before they appear" note.</dd>
+          <dt>Components</dt><dd class="k">Uppy resumable uploader, Progress, Button pair, Badge.</dd>
+          <dt>States</dt><dd><span class="statepill load">uploading / resuming</span><span class="statepill ok">queued for review</span><span class="statepill err">file too large / over quota</span><span class="statepill empty">nothing added yet</span></dd>
+          <dt>Copy</dt><dd>"Everyone adds their shots to one shared library, then finds themselves." Moderation stated up front.</dd>
+          <dt>Motion</dt><dd>Progress eases per batch; resume on reconnect without layout shift.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP9</span><h4>No match (empty)</h4><span class="who">Guest · mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Handle the real case where a guest is not found yet, without a dead end.</dd>
+          <dt>Layout</dt><dd>Centered icon, honest headline, one explainer, two actions: retake selfie, or notify-me-when-found.</dd>
+          <dt>Components</dt><dd class="k">Empty-state icon, Button pair.</dd>
+          <dt>States</dt><dd><span class="statepill empty">no match</span><span class="statepill load">re-matching new photos</span><span class="statepill ok">found → GP4</span></dd>
+          <dt>Copy</dt><dd>"We didn't find you in this set. New photos are still being added, we'll match them automatically." No blame.</dd>
+          <dt>Motion</dt><dd>Static; honour reduced-motion.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GP10</span><h4>Host your own event (loop CTA)</h4><span class="who">Guest &#183; mobile</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Turn a found guest into the next host &#8212; the guest&#8594;host step that powers the viral loop (PRD §13-14, HLD §5b). Appears after the payoff (GP4) and on the claimed-account home (GP6), never before the guest has their photos.</dd>
+          <dt>Layout</dt><dd>A branded card: one-line value ("Loved these? Start your own event album"), a single <b>Create your event</b> primary, a secondary "How it works", and a trust line (free to start, guests free). Also surfaces as the persistent foot strip on GP4 / GW1.</dd>
+          <dt>Components</dt><dd class="k">Card, Button (primary), link, Badge (free), optional referral-code field (post-v1).</dd>
+          <dt>States</dt><dd><span class="statepill ok">default</span><span class="statepill empty">dismissed</span><span class="statepill load">creating event &#8594; host onboarding</span></dd>
+          <dt>Copy</dt><dd>"Your turn to host. Free to start, your guests never pay." Never gates the guest's own photos behind it.</dd>
+          <dt>Motion</dt><dd>Card settles in after the grid loads; press 150ms. Honour reduced-motion.</dd>
+        </dl></div></div>
+
+      <h2 style="margin-top:30px">Web screens</h2>
+
+      <div class="spec"><div class="h"><span class="sid">GW1</span><h4>Gallery (web)</h4><span class="who">Guest · web</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>The same payoff on a large screen: scan and download many photos quickly.</dd>
+          <dt>Layout</dt><dd>Left rail (Photos / Search / Sharing / Albums / Trash), top search bar + Download-all, justified rows grouped by moment with date subheads and multi-select.</dd>
+          <dt>Components</dt><dd class="k">Side nav, search, justified grid, selection, Button.</dd>
+          <dt>States</dt><dd><span class="statepill load">resolving</span><span class="statepill ok">loaded</span><span class="statepill empty">no match</span><span class="statepill err">URL expired → refetch</span></dd>
+          <dt>Copy</dt><dd>Section headers carry moment + date + "N of you". Download-all is one click.</dd>
+          <dt>Motion</dt><dd>Hover lifts a cell subtly; selection is instant; no layout shift on select.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid">GW2</span><h4>Photo view (web)</h4><span class="who">Guest · web</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Full-screen single photo with an info panel, the Google Photos web viewer pattern.</dd>
+          <dt>Layout</dt><dd>Dark stage with the photo centered, top-right actions (share / download / star), and a right info panel: date / time / location and a count-only "shared with N others" line. <b>Other matched people are never named or shown.</b></dd>
+          <dt>Components</dt><dd class="k">Lightbox, action bar, info panel (metadata + count only).</dd>
+          <dt>States</dt><dd><span class="statepill load">full-res loading</span><span class="statepill ok">loaded</span><span class="statepill err">download failed</span></dd>
+          <dt>Copy</dt><dd>Info panel is factual metadata; people are face-matches, each removable by the person.</dd>
+          <dt>Motion</dt><dd>Open/close 250ms; arrow-key paging; panel toggles without reflowing the photo.</dd>
+        </dl></div></div>
+
+      <h2 style="margin-top:30px">Host console (web)</h2>
+
+      <div class="spec"><div class="h"><span class="sid g">GH1</span><h4>Dashboard · events + ingest</h4><span class="who">Host · web</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Home for the host: every event at a glance with live ingest and a clear path to create the next.</dd>
+          <dt>Layout</dt><dd>Left sidebar + main 2-up event-card grid: status chip (live / shared / draft), tabular stats, ingest bar, and a dashed "new event" tile.</dd>
+          <dt>Components</dt><dd class="k">Sidebar nav, Button (create), Card grid with a per-event <b>Invite guests</b> button (opens GH3; disabled when the share link is off), Badge, Progress per card.</dd>
+          <dt>States</dt><dd><span class="statepill empty">no events (onboarding)</span><span class="statepill load">ingesting</span><span class="statepill ok">processed</span><span class="statepill err">stalled / billing hold</span></dd>
+          <dt>Copy</dt><dd>Status is specific: "ingesting · 42% · ~15 min left", "upload to begin".</dd>
+          <dt>Motion</dt><dd>Ingest bars animate to value (250ms); card hover lifts via border.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid g">GH2</span><h4>Collection detail · ingest, share &amp; moderation</h4><span class="who">Host · web</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Run a single event: watch ingest, share the invite, and moderate crowd uploads before they go live (approve-first).</dd>
+          <dt>Layout</dt><dd>Header (title + mode/code + a primary <b>Invite guests</b> button that opens GH3), a 3-up stat row (Photos / Guests / Awaiting review), an ingest panel, then a moderation queue thumbnail strip with Approve-all / Review-each.</dd>
+          <dt>Components</dt><dd class="k">Stat cards, Progress, Button pair, thumbnail grid, DropdownMenu (remove), Dialog (confirm destructive).</dd>
+          <dt>States</dt><dd><span class="statepill load">ingesting (retries shown)</span><span class="statepill ok">all reviewed</span><span class="statepill empty">queue empty</span><span class="statepill err">upload failures / quota</span></dd>
+          <dt>Copy</dt><dd>Destructive actions name their consequence before confirm; the review count uses the accent to draw the eye.</dd>
+          <dt>Motion</dt><dd>Approved thumbnails leave the queue with a 150ms fade; counts update without layout shift.</dd>
+        </dl></div></div>
+
+      <div class="spec"><div class="h"><span class="sid g">GH3</span><h4>Share &amp; invite · QR + link</h4><span class="who">Host · web</span></div>
+        <div class="body"><dl class="specgrid">
+          <dt>Purpose</dt><dd>Reached from the Invite guests button on any event. Give the host every way to get guests in: a scannable QR, a printable poster for the venue, and a direct link / short code, and let them pick the cover photo used when the link is shared.</dd>
+          <dt>Layout</dt><dd>Two columns: a QR card (QR + event name + join code + Download QR / Print poster) and a link column (copyable URL + code note, a <b>Link preview</b> card showing the social unfurl with a host-chosen cover + Change cover, and a printable poster preview).</dd>
+          <dt>Components</dt><dd class="k">QR (encodes the event URL), Button (download / print / copy), read-only link field, poster preview.</dd>
+          <dt>States</dt><dd><span class="statepill ok">link live</span><span class="statepill empty">link off (draft)</span><span class="statepill load">regenerating code</span><span class="statepill err">revoked</span></dd>
+          <dt>Copy</dt><dd>"Scan to find your photos." Code and URL both shown; poster is venue-ready. <b>Build note:</b> the shared URL must serve Open Graph tags (og:image = the host-selected event cover, og:title/description) so pasting the link unfurls with that photo; the QR encodes the same URL.</dd>
+          <dt>Motion</dt><dd>Copy gives instant feedback (toast); print opens the poster at full size.</dd>
+        </dl></div></div>
+
+      <div class="card muted" style="font-size:13px;margin-top:18px">
+        <b style="color:var(--text)">Next: Export.</b> With Section Design signed off, the Export sub-tab packages these as themed shadcn/ui components + the Google Photos token set (Tailwind v4 <code>@theme</code>, CSS vars, or W3C JSON via unslop) and hands dev a per-screen build checklist. The <code>unslop_audit</code> A+ (≥95) gate runs on the built FE in CI at <code>--fail-under 95</code>.
+      </div>
+    </div><!-- /sub-section -->
+
+  <footer>
+    Face-Match Photo Gallery · design system &amp; mockups · BetterSaaS Labs<br>
+    Companion to the <a href="https://app-face-gallery-plan.betterflights.app">architecture plan</a>.
+  </footer>
+  <script>
+    (function(){
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /* ---- Tabs / sub-tabs / direction options (unchanged behaviour) ---- */
+      document.querySelectorAll('.subtab').forEach(function(t){
+        if(t.disabled) return;
+        t.addEventListener('click',function(){
+          document.querySelectorAll('.subtab').forEach(function(x){x.classList.remove('active')});
+          document.querySelectorAll('.subpanel').forEach(function(p){p.classList.remove('active')});
+          t.classList.add('active');
+          document.getElementById(t.dataset.sub).classList.add('active');
+          ScrollTrigger_refresh();
+        });
+      });
+      document.querySelectorAll('.opt').forEach(function(t){
+        t.addEventListener('click',function(){
+          document.querySelectorAll('.opt').forEach(function(x){x.classList.remove('active')});
+          document.querySelectorAll('.optpanel').forEach(function(p){p.classList.remove('active')});
+          t.classList.add('active');
+          document.getElementById(t.dataset.opt).classList.add('active');
+        });
+      });
+      function ScrollTrigger_refresh(){ if(window.ScrollTrigger) try{ScrollTrigger.refresh();}catch(e){} }
+
+      /* ---- Real photographs everywhere (owner-only page, loaded client-side) ---- */
+      var photoEls = document.querySelectorAll('.celeb .tile.ph, .iggrid .cell, .story>span, .prof .avatar span, .webhead .bigav span, .igpost .ph-head .av span, .postphoto, .pm-photo, .pcard, .jcell, .ffeat, .fcell, .ph2');
+      photoEls.forEach(function(el,i){
+        var big = el.classList.contains('pm-photo') || el.classList.contains('postphoto') || el.classList.contains('ffeat');
+        var dw = el.getAttribute('data-w'), dh = el.getAttribute('data-h');
+        var w, hh;
+        if(dw && dh){ w=dw; hh=dh; }
+        else { w = big ? 600 : (el.classList.contains('cell')||el.classList.contains('tile') ? 300 : 120); hh = w; }
+        var url = 'https://picsum.photos/seed/fg'+i+'/'+w+'/'+hh;
+        var img = new Image();
+        img.onload = function(){ el.style.backgroundImage = 'url('+url+')'; };
+        img.src = url;
+      });
+
+      /* ---- Count-up helper (tabular numerals already set in CSS) ---- */
+      function countUp(el,to,dur,fmt){
+        if(!el) return; if(reduce){ el.textContent = fmt?fmt(to):to; return; }
+        var start=null;
+        function step(ts){ if(!start)start=ts; var p=Math.min((ts-start)/dur,1);
+          var e=1-Math.pow(1-p,3); var v=Math.round(e*to);
+          el.textContent = fmt?fmt(v):v; if(p<1) requestAnimationFrame(step); }
+        requestAnimationFrame(step);
+      }
+      function comma(n){ return n.toLocaleString('en-US'); }
+
+      /* ---- Capture progress-bar targets, zero them, animate on reveal ---- */
+      document.querySelectorAll('.celeb .bar > i').forEach(function(bar){
+        if(bar.id==='demobar') return;
+        var w = bar.style.width || '0';
+        bar.dataset.w = w;
+        var pct = parseFloat(w)||0;
+        if(pct>0 && pct<100) bar.classList.add('live');
+        if(!reduce) bar.style.width='0';
+      });
+
+      /* ---- Scroll-reveal with per-row stagger (IntersectionObserver, no CDN dependency) ---- */
+      var revealEls = [];
+      document.querySelectorAll('.mockcol, .deskframe, .spec').forEach(function(el){ el.classList.add('reveal'); revealEls.push(el); });
+      function fillBars(root){ root.querySelectorAll('.celeb .bar > i').forEach(function(b){ if(b.id!=='demobar' && b.dataset.w) b.style.width=b.dataset.w; }); }
+      if(reduce){
+        revealEls.forEach(function(el){ el.classList.add('in'); });
+        document.querySelectorAll('.celeb .bar > i').forEach(function(b){ if(b.dataset.w) b.style.width=b.dataset.w; });
+      } else if('IntersectionObserver' in window){
+        var io = new IntersectionObserver(function(entries){
+          entries.forEach(function(en){
+            if(!en.isIntersecting) return;
+            var el = en.target;
+            var row = el.parentElement;
+            var sibs = Array.prototype.filter.call(row.children, function(c){ return c.classList.contains('reveal'); });
+            var idx = sibs.indexOf(el);
+            el.style.transitionDelay = Math.min(idx,6)*60 + 'ms';
+            el.classList.add('in');
+            setTimeout(function(){ fillBars(el); }, 180 + Math.min(idx,6)*60);
+            var hp = el.querySelector('.heartpop');
+            if(hp && !reduce){ var pop=function(){ hp.classList.remove('go'); void hp.offsetWidth; hp.classList.add('go'); };
+              setTimeout(pop,650); setInterval(pop,4200); }
+            io.unobserve(el);
+          });
+        }, {threshold:0.18, rootMargin:'0px 0px -8% 0px'});
+        revealEls.forEach(function(el){ io.observe(el); });
+      } else {
+        revealEls.forEach(function(el){ el.classList.add('in'); });
+        document.querySelectorAll('.celeb .bar > i').forEach(function(b){ if(b.dataset.w) b.style.width=b.dataset.w; });
+      }
+
+      /* ---- Showcase hero: kinetic words, confetti, stat count-ups, looping demo ---- */
+      function initHero(){
+        var sc = document.getElementById('showcase'); if(!sc) return;
+        var words = sc.querySelectorAll('.word');
+        // confetti
+        var cf = document.getElementById('confetti');
+        if(cf && !reduce){
+          var cols=['#E23E6B','#F2B705','#17B6A8']; var frag=document.createDocumentFragment();
+          for(var i=0;i<26;i++){ var s=document.createElement('i');
+            s.style.left=Math.random()*100+'%';
+            s.style.background=cols[i%3];
+            s.style.animationDuration=(4+Math.random()*4)+'s';
+            s.style.animationDelay=(-Math.random()*6)+'s';
+            s.style.borderRadius = (Math.random()>.5?'50%':'2px');
+            frag.appendChild(s); }
+          cf.appendChild(frag);
+        }
+        var fired=false;
+        function fire(){ if(fired) return; fired=true;
+          if(window.gsap && !reduce){
+            gsap.to(words,{yPercent:0,opacity:1,duration:.7,ease:'power3.out',stagger:.09});
+          } else {
+            words.forEach(function(w,i){ w.style.transition='transform .6s var(--e-out) '+(i*90)+'ms,opacity .6s var(--e-out) '+(i*90)+'ms'; w.style.transform='none'; w.style.opacity='1'; });
+          }
+          countUp(document.getElementById('st-photos'),1284,1500,comma);
+          countUp(document.getElementById('st-match'),48,1400);
+          var sec=document.getElementById('st-sec');
+          if(sec){ if(reduce){sec.textContent='2.4s';} else { var s0=null; function ss(ts){ if(!s0)s0=ts; var p=Math.min((ts-s0)/1400,1); sec.textContent=(p*2.4).toFixed(1)+'s'; if(p<1)requestAnimationFrame(ss);} requestAnimationFrame(ss);} }
+        }
+        if(reduce){ words.forEach(function(w){w.style.opacity='1';w.style.transform='none';}); fire(); }
+        else if('IntersectionObserver' in window){
+          var o=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ fire(); o.disconnect(); } }); },{threshold:.4});
+          o.observe(sc);
+        } else { fire(); }
+
+        /* looping demo phone */
+        var steps = sc.querySelectorAll('.demostep');
+        var dots = document.getElementById('dots').children;
+        var labelEl = document.getElementById('steplabel');
+        var labels = ['1 · Event landing','2 · Consent & selfie','3 · Matching','4 · Your photos'];
+        var durs = [2600,2900,3000,3300];
+        var cur = 0;
+        var demobar = document.getElementById('demobar');
+        var demomatch = document.getElementById('demomatch');
+        var demotiles = document.querySelectorAll('#demotiles .jcell');
+        function show(n){
+          steps.forEach(function(s,i){ s.classList.toggle('active', i===n); });
+          for(var d=0; d<dots.length; d++) dots[d].classList.toggle('on', d===n);
+          labelEl.textContent = labels[n];
+          if(n===2){ // matching: fill bar + count
+            if(demobar){ demobar.classList.add('live'); demobar.style.width='0'; setTimeout(function(){ demobar.style.transition='width 2.4s var(--e-out)'; demobar.style.width='100%'; },60); }
+            countUp(demomatch,48,2300);
+          } else if(demobar){ demobar.style.transition='none'; demobar.style.width='0'; }
+          if(n===3){ // results: stagger tiles in
+            demotiles.forEach(function(t,i){ t.style.opacity='0'; t.style.transform='scale(.82)';
+              setTimeout(function(){ t.style.transition='opacity .4s var(--e-out),transform .4s var(--e-out)'; t.style.opacity='1'; t.style.transform='none'; }, 40+i*55); });
+          }
+        }
+        if(reduce){ show(0); return; }
+        show(0);
+        function tick(){ cur=(cur+1)%4; show(cur); setTimeout(tick, durs[cur]); }
+        setTimeout(tick, durs[0]);
+      }
+
+      /* ---- QR codes: draw a convincing fallback immediately, upgrade to a real scannable QR when the generator responds ---- */
+      function fakeQRsvg(n){
+        var seed=987654321; function rnd(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;}
+        var r='';
+        for(var y=0;y<n;y++)for(var x=0;x<n;x++){
+          if((x<8&&y<8)||(x>n-9&&y<8)||(x<8&&y>n-9)) continue;
+          if(rnd()>0.52) r+='<rect x="'+x+'" y="'+y+'" width="1" height="1"/>';
+        }
+        function f(fx,fy){return '<rect x="'+fx+'" y="'+fy+'" width="7" height="7" fill="none" stroke="#111" stroke-width="1"/><rect x="'+(fx+2)+'" y="'+(fy+2)+'" width="3" height="3"/>';}
+        return '<svg viewBox="0 0 '+n+' '+n+'" shape-rendering="crispEdges"><g fill="#111">'+r+f(0,0)+f(n-7,0)+f(0,n-7)+'</g></svg>';
+      }
+      document.querySelectorAll('.qr[data-url]').forEach(function(q){
+        if(!q.innerHTML.trim()) q.innerHTML = fakeQRsvg(25);
+        var api='https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=0&data='+encodeURIComponent(q.getAttribute('data-url'));
+        var im=new Image();
+        im.onload=function(){ q.style.backgroundImage='url('+api+')'; q.innerHTML=''; };
+        im.src=api;
+      });
+
+      if(document.readyState!=='loading') setTimeout(initHero,0);
+      else window.addEventListener('DOMContentLoaded', initHero);
+      window.addEventListener('load', function(){ ScrollTrigger_refresh(); });
+    })();
+  </script>
+</div>
+</body>
+</html>
