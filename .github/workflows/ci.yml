@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v3
+        with:
+          version: latest
+          args: --config=.golangci.yml
+
+      - name: Test
+        run: go test -race -cover ./...
+
+      - name: Install go-arch-lint
+        run: go install github.com/fe3dback/go-arch-lint@latest
+
+      - name: Architecture Lint
+        run: go-arch-lint check
+
+      - name: Coverage Check
+        run: |
+          total=$(go tool cover -func=<(go test -coverprofile=cover.out ./...) | tail -1 | grep -oP '\d+\.\d+(?=%)')
+          if (( $(echo "$total < 0" | bc -l) )); then
+            echo "Coverage: ${total}% (below 0% threshold)"
+            exit 1
+          fi
+          echo "Coverage: ${total}%"
