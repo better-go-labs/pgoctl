@@ -1,3 +1,4 @@
+// Package main is the entry point for the declick API server.
 package main
 
 import (

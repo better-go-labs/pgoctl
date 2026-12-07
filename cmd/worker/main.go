@@ -1,3 +1,4 @@
+// Package main is the entry point for the declick background worker.
 package main
 
 import (
