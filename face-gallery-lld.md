@@ -196,7 +196,7 @@ Signature + call order for the mint flow: authorise → generate key → write p
 
         - `quota.Reserve(ctx, subject, collectionID, req.DeclaredSize)`, else `ErrQuotaExceeded` (pending debit, §12 step 1).
 
-        - generate the key server-side: `originals//.`. The client never chooses it (§3e step 3).
+        - generate the key server-side: `originals//<uuid>.<ext>`. The client never chooses it (§3e step 3).
 
         - `store.InsertImage{status: pending, r2_key_original: key, declared_size, content_hash}` **before any bytes exist** — this row is the mapping (§3e step 4).
 
@@ -263,7 +263,7 @@ Camera capture → embed → collection-scoped NN search → threshold/borderlin
 
         - require `viewer.ConsentAt != nil`, else `ErrConsentMissing` (consent recorded at join, §3b step 2).
 
-        - `ratelimit.Allow("selfie:"+viewerID, 3, 24*time.Hour)`, else `ErrRateLimited` (impersonation/harvest brake).
+        - `ratelimit.Allow("selfie:coll:"+collectionID+":ip:"+clientIP, 3, 24*time.Hour)`, else `ErrRateLimited` (impersonation/harvest brake — per-collection+IP composite key, not per-viewer only).
 
         - `faceengine.DetectAndEmbed(selfie)`; take the highest-quality single face; **discard the selfie bytes immediately** (§06 retention: keep the vector, not the photo).
 
@@ -271,7 +271,15 @@ Camera capture → embed → collection-scoped NN search → threshold/borderlin
 
         - `vector.Search(ctx, collectionID, emb, k=500, maxCosineDist)` **scoped to `collection_id`** (§04).
 
-        - partition: `score ≥ strict` → auto-match; `borderline ≤ score
+        - partition: `score ≥ strict` → auto-match; `borderline ≤ score < strict` → `confirmed=false` (one-tap pending); below borderline → no match.
+
+        - dedupe: map face_id matches → distinct `image_id` (G8).
+
+        - `store.InsertMatches`.
+
+        - return `{matched, needs_confirm[]}`, no URLs.
+
+> **Reconciled 2026-12-07:** rate-limit key aligns with issue #14 — per-collection+IP composite key (not per-owner).
 
 #### L07 · Serve gallery (ACL → presigned GET)
 
@@ -302,7 +310,7 @@ Anonymous signed-cookie session → consent → result capability token → opti
     
 
       
-        - Open share link `/c/` → `auth.IssueAnon(collectionID)` sets a signed cookie, inserts a `viewers` row; consent notice shown here (§3b step 2).
+        - Open share link `/c/<share_token>` → `auth.IssueAnon(collectionID)` sets a signed cookie, inserts a `viewers` row; consent notice shown here (§3b step 2).
 
         - Selfie + match (L6) write `viewer_matches`; the result link is a capability token bound to `{viewer_id, collection_id}`, short TTL for anonymous.
 
@@ -392,7 +400,7 @@ aws-sdk-go-v2 against R2: the operation table (presign PUT/POST/GET, head, delet
     
 
       
-`aws-sdk-go-v2` S3 client, `BaseEndpoint=https://.r2.cloudflarestorage.com`, `region=auto`, path-style off. Credentials resolved from Bitwarden at startup (L19), never in code.
+`aws-sdk-go-v2` S3 client, `BaseEndpoint=https://<account>.r2.cloudflarestorage.com`, `region=auto`, path-style off. Credentials resolved from Bitwarden at startup (L19), never in code.
 
       
         MethodSDK callNote
@@ -429,14 +437,15 @@ HNSW index + the collection-scoped NN query (the hot path)
 CREATE INDEX faces_embedding_hnsw ON faces USING hnsw (embedding vector_cosine_ops);
 
 -- Search: cosine distance, scoped to one owner's slice
-SELECT id AS face_id, image_id, (embedding  $1) AS dist
+SELECT id AS face_id, image_id, (embedding <=> $1) AS dist
 FROM faces
-WHERE collection_id = $2 AND (embedding  $1)  $1
+WHERE collection_id = $2 AND (embedding <=> $1) < $3
+ORDER BY embedding <=> $1
 LIMIT $4;
 ```
 
       
-`` is cosine distance; `$3 = maxCosineDist = 1 - strictThreshold`. The `collection_id` predicate must stay an indexed filter so the scan never crosses owners (verified by the query-plan integration test, L22). Driver errors: `pgx` unique-violation → `ErrDuplicate`, FK-violation → `ErrConflict`, no-rows → `ErrNotFound`. At HIGH tier `internal/vector` is reimplemented against Qdrant behind the same `VectorIndex` signature (L2 extractability).
+`<=>` is cosine distance; `$3 = maxCosineDist = 1 - strictThreshold`. The `collection_id` predicate must stay an indexed filter so the scan never crosses owners (verified by the query-plan integration test, L22). Driver errors: `pgx` unique-violation → `ErrDuplicate`, FK-violation → `ErrConflict`, no-rows → `ErrNotFound`. At HIGH tier `internal/vector` is reimplemented against Qdrant behind the same `VectorIndex` signature (L2 extractability).
 
 #### L14 · Face engine sidecar
 
@@ -486,7 +495,7 @@ libvips WebP pipeline: target sizes, EXIF-orientation handling, format gate (jpe
     
 
       
-`thumbs.Make(bytes []byte) (webp []byte, w, h int, err error)`: decode with `govips` (libvips, cgo), auto-rotate from EXIF, resize to **320 px longest-edge**, encode WebP, strip metadata. Input format gate rejects anything outside `jpeg/png/webp/heic` → `ErrUnsupported`. Pure-Go `disintegration/imaging` is the fallback if the build box cannot carry libvips (slower, no HEIC). Thumbnails are generated once at ingest (§06), never on the fly; the grid loads only `thumbs/`.
+`thumbs.Make(bytes []byte) (webp []byte, w, h int, err error)`: decode with `govips` (libvips, cgo), auto-rotate from EXIF, resize to **320 px longest-edge**, encode WebP, strip metadata. Input format gate rejects anything outside `jpeg/png/webp/heic` → `ErrUnsupported`. Pure-Go `disintegration/imaging` is the fallback if the build box cannot carry libvips (slower, no HEIC). Thumbnails are generated once at ingest (§06), never on the fly; the grid loads only `thumbs/<id>.webp`.
 
 ### Surfaces & Cross-cutting
 
@@ -739,7 +748,7 @@ the invariant catalogue, and coverage gates.
 
 #### H1 · The autonomy loop
 
-How any LLD section goes from stub to merged without a human in the inner loop. The harness makes "done" mechanically checkable.
+How any LLD section goes from stub to merged without a human in the inner loop. The harness makes "done" mechanically checkable. skill: `betterapp-testing`
 
     
 
@@ -775,7 +784,7 @@ Foreman confirms green against the CI API + coverage, not the worker's word. A r
 
 #### H2 · Harness architecture by layer
 
-The pyramid, mapped onto this stack. Layers 0-4 are the every-commit inner loop; 5-6 are the merge/nightly gate; L0 is a design activity whose proven invariants feed L2.
+The pyramid, mapped onto this stack. Layers 0-4 are the every-commit inner loop; 5-6 are the merge/nightly gate; L0 is a design activity whose proven invariants feed L2. skill: `betterapp-testing`
 
     
 
@@ -810,7 +819,7 @@ LayerTool (BE / FE)EnvWhenWhat it covers
 
 #### H3 · The seams & fixtures that make it testable
 
-Autonomy hinges on this: the small consumer-side interfaces from LLD L3 let every invariant be exercised deterministically, with no network, no model, no wall clock. Fakes for speed in the inner loop; the real thing in integration.
+Autonomy hinges on this: the small consumer-side interfaces from LLD L3 let every invariant be exercised deterministically, with no network, no model, no wall clock. Fakes for speed in the inner loop; the real thing in integration. skill: `betterapp-testing`
 
     
 
@@ -869,7 +878,7 @@ Fake `PaymentGateway` + a corpus of signed Dodo webhook events (create / renew /
 
 #### H4 · Invariant catalogue (the crown jewels)
 
-The properties that get 100% coverage, each validated at three levels: FizzBee (design) → property (for-all vs real code) → named unit/integration/E2E oracle. G1, G4, G6 are the ones that, if violated, are a real-world incident (a stranger's photos, a runaway bill, undeleted biometrics).
+The properties that get 100% coverage, each validated at three levels: FizzBee (design) → property (for-all vs real code) → named unit/integration/E2E oracle. G1, G4, G6 are the ones that, if violated, are a real-world incident (a stranger's photos, a runaway bill, undeleted biometrics). skill: `betterapp-testing`
 
     
 **G1 · ACL / least-privilege serving.** A viewer is only ever handed a URL for an object key in their own `viewer_matches` rows for that collection. No path mints a URL for a non-matched image; a non-matched photo's URL is never generated at all. formal: serve FSM safety · property: served set ⊆ matched set, never a superset · integ: guessed/pasted key 403 · e2e: non-matched guest sees nothing
@@ -909,7 +918,7 @@ The properties that get 100% coverage, each validated at three levels: FizzBee (
 
 #### H5 · Invariant → layer → harness matrix
 
-Which layers each crown-jewel invariant runs at, and the fixture it needs. ● = main layer(s), ○ = also covered.
+Which layers each crown-jewel invariant runs at, and the fixture it needs. ● = main layer(s), ○ = also covered. skill: `betterapp-testing`
 
     
 
@@ -954,7 +963,7 @@ InvFormalUnitPropIntegE2EKey fixture
 
 #### H6 · Per-LLD-section invariant & scenario map
 
-For each LLD section: the invariants it must uphold, the key scenarios to pin, and the harness that runs them. This is the per-section harness contract we fill in as each LLD section is detailed one by one.
+For each LLD section: the invariants it must uphold, the key scenarios to pin, and the harness that runs them. This is the per-section harness contract we fill in as each LLD section is detailed one by one. skill: `betterapp-testing`
 
     
 **Foundations**
@@ -1074,7 +1083,7 @@ security harness that runs on every PR and every night.
 
 #### S1 · Crown jewels & trust boundaries
 
-What an attacker wants, and every point where untrusted input crosses into the system. Everything downstream is defence of these assets across these boundaries.
+What an attacker wants, and every point where untrusted input crosses into the system. Everything downstream is defence of these assets across these boundaries. skill: `betterapp-security`
 
     
 
@@ -1098,7 +1107,7 @@ Core invariant
 
 #### S2 · Threat model
 
-Every row names a concrete attack path (attacker does X → gains Y) or it is hardening advice, not a finding. Severity is DREAD: **Critical** fix now, **High** before launch, **Medium** next iteration.
+Every row names a concrete attack path (attacker does X → gains Y) or it is hardening advice, not a finding. Severity is DREAD: **Critical** fix now, **High** before launch, **Medium** next iteration. skill: `betterapp-security`
 
     
 
@@ -1147,7 +1156,7 @@ Reservation + `content-length-range` + rolling-window quota + concurrency cap + 
 
 #### S3 · Privacy & regulatory
 
-Face embeddings are biometric identifiers, so this is not "add a privacy policy". It is a compliance gate that the architecture has to satisfy.
+Face embeddings are biometric identifiers, so this is not "add a privacy policy". It is a compliance gate that the architecture has to satisfy. skill: `betterapp-security`
 
     
 
@@ -1180,7 +1189,7 @@ The defence-in-depth checklist the `golang-security` skill applies when the Go c
 
 #### S5 · Security gates to add to the harness
 
-The concrete checks that drop into the test harness (H7). **S7-S9** below wire these into an autonomous loop that runs them on every PR and every night, without a human in the inner loop.
+The concrete checks that drop into the test harness (H7). **S7-S9** below wire these into an autonomous loop that runs them on every PR and every night, without a human in the inner loop. skill: `betterapp-security`
 
     
 
@@ -1197,7 +1206,7 @@ The concrete checks that drop into the test harness (H7). **S7-S9** below wire t
 
 #### S6 · Open security decisions
 
-DecisionWhy it matters  Default recommendation
+DecisionWhy it matters  Default recommendation skill: `betterapp-security`
 
       
 **Liveness / anti-spoof on selfie**Without it, a photo of the victim defeats the whole ACL (S2 impersonation).Start with per-collection/IP rate-limit + match-count anomaly alerts; add on-device passive liveness before any public event mode.
@@ -1298,3 +1307,4 @@ A new route, dependency, secret, or data flow with no matching gate or abuse tes
     
 
       **Bottom line.** The architecture already carries most of the right instincts (server-side ACL as the only gate, discard-the-selfie, sqlc, quota/reservation, consent records). The launch-blocking gaps are **authz enforcement proven by negative tests**, **presigned-URL scope + TTL discipline**, **selfie anti-spoofing**, and the **GDPR/BIPA DPIA**. Nothing here changes the design; it tightens how each flow is built and tested. Scope checked: authz, injection, secrets, crypto, SSRF, file-upload, supply chain, privacy — not a penetration test.
+    
