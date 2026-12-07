@@ -13,7 +13,7 @@ build:
 	go build ./...
 
 lint:
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.6.4
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 	golangci-lint run --config=.golangci.yml
 
 test:

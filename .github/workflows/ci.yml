@@ -27,7 +27,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.6.4
+          version: v2.15.0
           args: --config=.golangci.yml
 
       - name: Test
