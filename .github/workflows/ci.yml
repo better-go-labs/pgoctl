@@ -41,7 +41,9 @@ jobs:
 
       - name: Coverage Check
         run: |
-          total=$(go tool cover -func=<(go test -coverprofile=cover.out ./...) | tail -1 | grep -oP '\d+\.\d+(?=%)')
+          go test -coverprofile=cover.out ./...
+          total=$(go tool cover -func=cover.out | tail -1 | grep -oP '\d+\.\d+(?=%)')
+          total=${total:-0}
           THRESHOLD=0
           if (( $(echo "$total < $THRESHOLD" | bc -l) )); then
             echo "Coverage: ${total}% (below ${THRESHOLD}% threshold)"
