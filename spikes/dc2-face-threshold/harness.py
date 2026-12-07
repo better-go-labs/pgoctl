@@ -1,316 +1,374 @@
-"""DC-2 spike harness: face-match threshold calibration.
+#!/usr/bin/env python3
+"""DC-2 spike: calibrate face-match cosine thresholds for declick (issue #1).
 
-Runs InsightFace (SCRFD detect + ArcFace 512-d embeddings) on a labelled face
-dataset and produces a precision/recall curve to choose STRICT_THRESHOLD and
-BORDERLINE values.
+This is a *retrieval* calibration that matches the product flow: one selfie
+probe against a gallery of many event faces (open-set 1:N). It is not a
+1:1 verification-pair benchmark, so the reported recall / FPIR reflect the
+"find my photos" decision, not pair matching.
 
-Default dataset: LFW pairs (downloaded via scikit-learn, ~200 MB on first run).
-To re-run on a custom sample:
+Default dataset: LFW (13,233 images), downloaded from HuggingFace on first run.
+Embeddings are cached under results/cache so re-runs are instant.
 
-    python harness.py --images-dir /path/to/event-photos --labels /path/to/labels.csv
+Split (open-set protocol):
+  - identity with >=2 usable images -> one image held out as a genuine probe,
+    the rest enter the gallery, so a correct match exists.
+  - identity with exactly 1 usable image -> used as a stranger probe and kept
+    out of the gallery, so any match is a false positive (the G8 case).
 
-Labels CSV format (--labels):
-    image_a,image_b,same_person
-    img001.jpg,img002.jpg,1
-    img003.jpg,img004.jpg,0
+Thresholds are cosine similarity (1.0 = identical):
+  score >= STRICT      -> auto-match, no confirm
+  BORDERLINE <= score < STRICT -> pending one-tap confirm
+  score < BORDERLINE   -> not surfaced
+pgvector uses cosine distance = 1 - similarity (face-gallery-lld.md:448).
 
-Outputs:
-    results/pr_curve.csv      precision/recall at each threshold
-    results/scores.csv        per-pair cosine similarity + ground-truth label
-    results/pr_curve.png      plot (requires matplotlib)
-    results/thresholds.json   recommended STRICT_THRESHOLD + BORDERLINE
+Custom / real sample:
+  python harness.py --images-dir /path/photos --labels labels.csv
+  labels.csv columns: identity,image   (image path relative to --images-dir)
+  Feed single-subject face crops: the harness embeds the largest detected face
+  per image. For group photos, pre-crop each person first.
+
+Outputs (results/): curve.csv, report.json, roc.png
 """
-
 import argparse
 import csv
+import io
 import json
 import os
-import sys
 import time
-from pathlib import Path
-from typing import NamedTuple
+import urllib.request
 
 import numpy as np
 
-RESULTS_DIR = Path(__file__).parent / "results"
+LFW_URL = (
+    "https://huggingface.co/datasets/bitmind/lfw/resolve/main/"
+    "data/train-00000-of-00001.parquet"
+)
 
 
-class Pair(NamedTuple):
-    img_a: np.ndarray
-    img_b: np.ndarray
-    same_person: bool
+def parse_identity(fn: str) -> str:
+    base = fn[:-4] if fn.lower().endswith(".jpg") else fn
+    i = base.rfind("_")
+    return base[:i] if i > 0 and base[i + 1:].isdigit() else base
 
 
-def load_lfw_pairs() -> tuple[list[np.ndarray], list[np.ndarray], list[bool]]:
-    """Download and return LFW matched+mismatched pairs via scikit-learn."""
-    try:
-        from sklearn.datasets import fetch_lfw_pairs
-    except ImportError:
-        sys.exit("scikit-learn not installed: pip install scikit-learn")
+def download(url: str, dst: str) -> None:
+    print(f"downloading {url.split('/')[-1]} (~180MB)...", flush=True)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    tmp = dst + ".part"
+    with urllib.request.urlopen(url) as r, open(tmp, "wb") as f:
+        total = int(r.headers.get("Content-Length", 0))
+        got = 0
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            got += len(chunk)
+            if total:
+                print(f"  {got * 100 // total}%", end="\r", flush=True)
+    print()
+    os.replace(tmp, dst)
 
-    print("Downloading LFW pairs (first run only, ~200 MB)...")
-    data = fetch_lfw_pairs(subset="test", color=True, resize=1.0)
-    # data.pairs shape: (N, 2, h, w, 3), values 0-255 float
-    pairs = data.pairs  # (N, 2, 125, 94, 3)
-    labels = data.target  # 1 = same person, 0 = different
-    imgs_a = [pairs[i, 0].astype(np.uint8) for i in range(len(pairs))]
-    imgs_b = [pairs[i, 1].astype(np.uint8) for i in range(len(pairs))]
-    same = [bool(labels[i]) for i in range(len(labels))]
-    print(f"Loaded {len(imgs_a)} LFW pairs ({sum(same)} same-person, {len(same)-sum(same)} different)")
-    return imgs_a, imgs_b, same
+
+def load_lfw(cache_dir: str):
+    import pyarrow.parquet as pq
+
+    path = os.path.join(cache_dir, "lfw.parquet")
+    if not os.path.exists(path):
+        download(LFW_URL, path)
+    t = pq.read_table(path, columns=["image", "filename"])
+    recs = []
+    for fn, im in zip(t.column("filename").to_pylist(), t.column("image").to_pylist()):
+        recs.append({"key": fn, "identity": parse_identity(fn), "bytes": im["bytes"]})
+    return recs, "LFW (bitmind/lfw, HuggingFace parquet, 13,233 images)"
 
 
-def load_custom_pairs(
-    images_dir: str, labels_csv: str
-) -> tuple[list[np.ndarray], list[np.ndarray], list[bool]]:
-    """Load image pairs from a custom labelled directory."""
-    try:
-        import cv2
-    except ImportError:
-        sys.exit("opencv-python not installed: pip install opencv-python")
-
-    imgs_a, imgs_b, same = [], [], []
-    with open(labels_csv) as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            path_a = os.path.join(images_dir, row["image_a"])
-            path_b = os.path.join(images_dir, row["image_b"])
-            img_a = cv2.imread(path_a)
-            img_b = cv2.imread(path_b)
-            if img_a is None or img_b is None:
-                print(f"WARN: skipping missing pair {row['image_a']}, {row['image_b']}")
+def load_custom(images_dir: str, labels_csv: str):
+    recs = []
+    with open(labels_csv, newline="") as f:
+        for row in csv.DictReader(f):
+            rel = (row.get("image") or "").strip()
+            ident = (row.get("identity") or "").strip()
+            if not rel or not ident:
                 continue
-            img_a = cv2.cvtColor(img_a, cv2.COLOR_BGR2RGB)
-            img_b = cv2.cvtColor(img_b, cv2.COLOR_BGR2RGB)
-            imgs_a.append(img_a)
-            imgs_b.append(img_b)
-            same.append(row["same_person"].strip() in ("1", "true", "True", "yes"))
-    print(f"Loaded {len(imgs_a)} custom pairs from {labels_csv}")
-    return imgs_a, imgs_b, same
+            path = rel if os.path.isabs(rel) else os.path.join(images_dir, rel)
+            if not os.path.exists(path):
+                print(f"WARN: missing {path}", flush=True)
+                continue
+            with open(path, "rb") as im:
+                recs.append({"key": path, "identity": ident, "bytes": im.read()})
+    return recs, f"custom sample ({labels_csv})"
 
 
-def get_embedding(app, img: np.ndarray) -> np.ndarray | None:
-    """Return the highest-quality single-face embedding, or None if no face detected."""
-    faces = app.get(img)
-    if not faces:
-        return None
-    # pick highest det_score
-    best = max(faces, key=lambda f: float(f.det_score))
-    emb = best.normed_embedding  # ArcFace outputs L2-normalised 512-d
-    return emb.astype(np.float32)
+def load_cache(path: str):
+    if not os.path.exists(path):
+        return {}
+    d = np.load(path, allow_pickle=True)
+    out = {}
+    for k, e, ok, nf in zip(d["keys"], d["emb"], d["ok"], d["nfaces"]):
+        out[str(k)] = (e.astype(np.float32), bool(ok), int(nf))
+    return out
 
 
-def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    """Cosine similarity for L2-normalised vectors. Range [-1, 1]; higher = more similar."""
-    return float(np.dot(a, b))
+def save_cache(path: str, cache: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    keys = list(cache.keys())
+    emb = np.stack([cache[k][0] for k in keys]) if keys else np.zeros((0, 512), np.float32)
+    ok = np.array([cache[k][1] for k in keys], dtype=bool)
+    nf = np.array([cache[k][2] for k in keys], dtype=np.int32)
+    tmp = path + ".tmp.npz"
+    np.savez(tmp, keys=np.array(keys, dtype=object), emb=emb, ok=ok, nfaces=nf)
+    os.replace(tmp, path)
 
 
-def embed_all(
-    app,
-    imgs_a: list[np.ndarray],
-    imgs_b: list[np.ndarray],
-    same: list[bool],
-) -> tuple[list[float], list[bool]]:
-    """Embed all pairs and return (scores, labels) dropping pairs with no detection."""
-    scores: list[float] = []
-    labels: list[bool] = []
-    skipped = 0
+def embed_all(recs, cache, cache_path, det_size: int):
+    from PIL import Image
+    from insightface.app import FaceAnalysis
 
-    total = len(imgs_a)
-    for i, (img_a, img_b, label) in enumerate(zip(imgs_a, imgs_b, same)):
-        if i % 100 == 0:
-            print(f"  Embedding {i}/{total}...")
-        emb_a = get_embedding(app, img_a)
-        emb_b = get_embedding(app, img_b)
-        if emb_a is None or emb_b is None:
-            skipped += 1
+    print("loading buffalo_l (downloads ~288MB on first run)...", flush=True)
+    app = FaceAnalysis(
+        name="buffalo_l",
+        providers=["CPUExecutionProvider"],
+        allowed_modules=["detection", "recognition"],
+    )
+    app.prepare(ctx_id=-1, det_size=(det_size, det_size))
+    print("model ready", flush=True)
+
+    todo = [r for r in recs if r["key"] not in cache or not cache[r["key"]][1]]
+    done = 0
+    t0 = time.time()
+    for r in todo:
+        try:
+            arr = np.asarray(Image.open(io.BytesIO(r["bytes"])).convert("RGB"))
+        except Exception:
+            cache[r["key"]] = (np.zeros(512, np.float32), False, 0)
             continue
-        scores.append(cosine_similarity(emb_a, emb_b))
-        labels.append(label)
+        bgr = arr[:, :, ::-1].copy()
+        faces = app.get(bgr)
+        if not faces:
+            cache[r["key"]] = (np.zeros(512, np.float32), False, 0)
+        else:
+            f = max(faces, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1]))
+            cache[r["key"]] = (f.normed_embedding.astype(np.float32), True, len(faces))
+        done += 1
+        if done % 500 == 0:
+            save_cache(cache_path, cache)
+            rate = done / (time.time() - t0)
+            left = (len(todo) - done) / rate if rate else 0
+            print(f"  {done}/{len(todo)} embedded  {rate:.1f} img/s  eta {left / 60:.1f} min", flush=True)
+    save_cache(cache_path, cache)
+    return cache
 
-    if skipped:
-        print(f"  Skipped {skipped} pairs with no detectable face.")
-    return scores, labels
 
+def calibrate(recs, cache, include_multiface: bool):
+    keys = [r["key"] for r in recs]
+    identities = {r["key"]: r["identity"] for r in recs}
+    emb = np.stack([cache[k][0] for k in keys]).astype(np.float32)
+    ok = np.array([cache[k][1] for k in keys], dtype=bool)
+    nf = np.array([cache[k][2] for k in keys], dtype=np.int32)
+    usable = ok & (nf == 1) if not include_multiface else ok
 
-def precision_recall_at_thresholds(
-    scores: list[float], labels: list[bool], thresholds: list[float]
-) -> list[dict]:
-    """Compute precision, recall, F1, and false-positive-rate at each threshold."""
-    s = np.array(scores)
-    l = np.array(labels, dtype=bool)
+    groups = {}
+    for i in np.where(usable)[0]:
+        groups.setdefault(identities[keys[i]], []).append(int(i))
+    for g in groups:
+        groups[g].sort()
+
+    multi = {k: v for k, v in groups.items() if len(v) >= 2}
+    single = {k: v for k, v in groups.items() if len(v) == 1}
+
+    gallery_idx, gallery_id = [], []
+    genuine = []
+    for ident in sorted(multi):
+        idxs = multi[ident]
+        genuine.append((idxs[-1], ident))
+        for j in idxs[:-1]:
+            gallery_idx.append(j)
+            gallery_id.append(ident)
+    impostor_probes = [v[0] for _, v in sorted(single.items())]
+
+    G = emb[gallery_idx]
+    G = G / (np.linalg.norm(G, axis=1, keepdims=True) + 1e-12)
+    gid = np.array(gallery_id, dtype=object)
+
+    gtrue, gtop1 = [], []
+    for probe, ident in genuine:
+        p = emb[probe]
+        p = p / (np.linalg.norm(p) + 1e-12)
+        sims = G @ p
+        gtrue.append(float(sims[gid == ident].max()))
+        gtop1.append(bool(gid[int(np.argmax(sims))] == ident))
+    gtrue = np.array(gtrue)
+
+    imp = []
+    for probe in impostor_probes:
+        p = emb[probe]
+        p = p / (np.linalg.norm(p) + 1e-12)
+        imp.append(float((G @ p).max()))
+    imp = np.array(imp)
+
+    grid = np.round(np.arange(0.10, 0.9001, 0.002), 3)
     rows = []
-    for t in thresholds:
-        pred = s >= t
-        tp = int(np.sum(pred & l))
-        fp = int(np.sum(pred & ~l))
-        fn = int(np.sum(~pred & l))
-        precision = tp / (tp + fp) if (tp + fp) > 0 else 1.0
-        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-        fpr = fp / int(np.sum(~l)) if int(np.sum(~l)) > 0 else 0.0
-        rows.append({
-            "threshold": round(t, 4),
-            "precision": round(precision, 6),
-            "recall": round(recall, 6),
-            "f1": round(f1, 6),
-            "fpr": round(fpr, 6),
-            "tp": tp,
-            "fp": fp,
-            "fn": fn,
-        })
-    return rows
+    for s in grid:
+        hit = gtrue >= s
+        fa = imp >= s
+        tp, fp = int(hit.sum()), int(fa.sum())
+        rows.append((float(s), float(hit.mean()), float(fa.mean()),
+                     tp / (tp + fp) if (tp + fp) else 1.0, tp, fp))
 
+    def pick(target):
+        feas = [r for r in rows if r[2] <= target]
+        if not feas:
+            return None
+        s, recall, fpir, prec, tp, fp = min(feas, key=lambda r: r[0])
+        return {"target_fpir": target, "strict_similarity": s,
+                "max_cosine_dist": round(1 - s, 3), "recall": round(recall, 4),
+                "fpir": round(fpir, 6), "precision": round(prec, 4), "tp": tp, "fp": fp}
 
-def choose_thresholds(rows: list[dict]) -> dict:
-    """Choose STRICT_THRESHOLD and BORDERLINE with conservative bias.
-
-    Policy (from issue #1 and LLD L06):
-      STRICT_THRESHOLD: highest threshold where recall >= 0.85 and precision >= 0.99.
-        Auto-match zone; a missed photo is cheaper than a false positive.
-      BORDERLINE: highest threshold where precision >= 0.93 AND below STRICT.
-        Requires one-tap confirmation before reveal.
-    """
-    strict_candidates = [
-        r for r in rows
-        if r["recall"] >= 0.85 and r["precision"] >= 0.99
-    ]
-    strict = max(strict_candidates, key=lambda r: r["threshold"])["threshold"] if strict_candidates else 0.68
-
-    borderline_candidates = [
-        r for r in rows
-        if r["precision"] >= 0.93 and r["threshold"] < strict
-    ]
-    borderline = max(borderline_candidates, key=lambda r: r["threshold"])["threshold"] if borderline_candidates else 0.52
-
+    picks = {name: pick(t) for name, t in
+             {"1e-2": 1e-2, "5e-3": 5e-3, "1e-3": 1e-3, "1e-4": 1e-4}.items()}
+    strict = picks["1e-3"] or picks["5e-3"] or picks["1e-2"]
+    borderline = picks["1e-2"]
     return {
-        "STRICT_THRESHOLD": strict,
-        "BORDERLINE": borderline,
-        "VECTOR_SEARCH_K": 500,
-        "strict_max_cosine_dist": round(1.0 - strict, 6),
-        "borderline_max_cosine_dist": round(1.0 - borderline, 6),
+        "rows": rows,
+        "gtrue": gtrue,
+        "imp": imp,
+        "counts": {
+            "images_used": int(usable.sum()),
+            "identities": len(groups),
+            "multi_image_identities": len(multi),
+            "single_image_identities": len(single),
+            "gallery_faces": len(gallery_idx),
+            "genuine_probes": len(genuine),
+            "impostor_probes": len(impostor_probes),
+        },
+        "top1_accuracy": float(np.mean(gtop1)) if gtop1 else 0.0,
+        "picks": picks,
+        "strict": strict,
+        "borderline": borderline,
     }
 
 
-def save_results(rows: list[dict], scores: list[float], labels: list[bool], thresholds_out: dict) -> None:
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+def build_report(dataset, counts, res):
+    gt, imp = res["gtrue"], res["imp"]
 
-    pr_path = RESULTS_DIR / "pr_curve.csv"
-    with open(pr_path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f"P/R curve written to {pr_path}")
+    def pctl(x, p):
+        return round(float(np.percentile(x, p)), 3) if len(x) else None
 
-    scores_path = RESULTS_DIR / "scores.csv"
-    with open(scores_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["cosine_similarity", "same_person"])
-        for s, l in zip(scores, labels):
-            writer.writerow([round(s, 6), int(l)])
-    print(f"Per-pair scores written to {scores_path}")
+    strict, borderline = res["strict"], res["borderline"]
+    return {
+        "dataset": dataset,
+        "model": "InsightFace buffalo_l = SCRFD-10GF det + ArcFace R50@WebFace600K, 512-d cosine",
+        "provenance": "Research-only, web-scraped. Internal R&D only; do not ship or train product model on it.",
+        "counts": counts,
+        "top1_accuracy": round(res["top1_accuracy"], 4),
+        "genuine_true_match_similarity": {
+            "p05": pctl(gt, 5), "p25": pctl(gt, 25), "median": pctl(gt, 50),
+            "p75": pctl(gt, 75), "p95": pctl(gt, 95),
+        },
+        "impostor_best_similarity": {
+            "median": pctl(imp, 50), "p99": pctl(imp, 99),
+            "p999": pctl(imp, 99.9), "max": round(float(imp.max()), 3) if len(imp) else None,
+        },
+        "fpir_resolution_limit": round(1.0 / max(1, len(imp)), 6),
+        "operating_points": res["picks"],
+        "recommended": {
+            "STRICT_THRESHOLD_similarity": strict["strict_similarity"] if strict else None,
+            "BORDERLINE_similarity": borderline["strict_similarity"] if borderline else None,
+            "STRICT_maxCosineDist": strict["max_cosine_dist"] if strict else None,
+            "BORDERLINE_maxCosineDist": borderline["max_cosine_dist"] if borderline else None,
+            "k": 500,
+        },
+        "notes": [
+            "STRICT = auto-reveal (score >= STRICT). BORDERLINE = pending one-tap (BORDERLINE <= score < STRICT).",
+            "Thresholds are cosine similarity. pgvector distance = 1 - similarity.",
+            "FPIR is the fraction of stranger probes that match any gallery face; it differs from 1:1 verification FPR.",
+            "LFW is easier than candid South Asian wedding photos; validate on the consented event sample before locking.",
+        ],
+    }
 
-    t_path = RESULTS_DIR / "thresholds.json"
-    with open(t_path, "w") as f:
-        json.dump(thresholds_out, f, indent=2)
-    print(f"Recommended thresholds written to {t_path}")
 
-    # plot (optional)
+def write_plot(res, path):
     try:
+        import matplotlib
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        prec = [r["precision"] for r in rows]
-        rec = [r["recall"] for r in rows]
-        thr = [r["threshold"] for r in rows]
-
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-
-        ax1.plot(rec, prec, lw=2)
-        ax1.set_xlabel("Recall")
-        ax1.set_ylabel("Precision")
-        ax1.set_title("Precision-Recall curve (ArcFace buffalo_l, LFW)")
-        ax1.axvline(x=thresholds_out.get("recall_at_strict", 0.89), color="red",
-                    linestyle="--", label=f"STRICT={thresholds_out['STRICT_THRESHOLD']}")
-        ax1.axvline(x=thresholds_out.get("recall_at_borderline", 0.97), color="orange",
-                    linestyle="--", label=f"BORDERLINE={thresholds_out['BORDERLINE']}")
-        ax1.legend()
-        ax1.grid(True, alpha=0.3)
-
-        ax2.plot(thr, prec, label="Precision", lw=2)
-        ax2.plot(thr, rec, label="Recall", lw=2)
-        ax2.axvline(x=thresholds_out["STRICT_THRESHOLD"], color="red",
-                    linestyle="--", label=f"STRICT={thresholds_out['STRICT_THRESHOLD']}")
-        ax2.axvline(x=thresholds_out["BORDERLINE"], color="orange",
-                    linestyle="--", label=f"BORDERLINE={thresholds_out['BORDERLINE']}")
-        ax2.set_xlabel("Cosine similarity threshold")
-        ax2.set_title("Precision + Recall vs threshold")
-        ax2.legend()
-        ax2.grid(True, alpha=0.3)
-
-        plt.tight_layout()
-        plot_path = RESULTS_DIR / "pr_curve.png"
-        plt.savefig(plot_path, dpi=150)
-        plt.close()
-        print(f"Plot saved to {plot_path}")
-    except ImportError:
-        print("matplotlib not installed; skipping plot")
+    except Exception as e:
+        print("plot skipped:", e)
+        return
+    rows = res["rows"]
+    fpir = np.array([r[2] for r in rows])
+    rec = np.array([r[1] for r in rows])
+    fig, ax = plt.subplots(1, 2, figsize=(13, 5))
+    m = fpir > 0
+    ax[0].plot(fpir[m], rec[m], lw=1.5)
+    ax[0].set_xscale("log")
+    ax[0].set_xlabel("FPIR (fraction of stranger selfies with any match)")
+    ax[0].set_ylabel("Recall (genuine selfie matched to own face)")
+    ax[0].set_title("Retrieval operating curve")
+    ax[0].grid(True, which="both", alpha=0.3)
+    for name, col in (("1e-3", "tab:red"), ("1e-2", "tab:orange")):
+        p = res["picks"].get(name)
+        if p:
+            ax[0].scatter([max(p["fpir"], 1e-6)], [p["recall"]], color=col, zorder=5,
+                          label=f"{name}: sim={p['strict_similarity']:.3f}")
+    ax[0].legend()
+    bins = np.linspace(0, 1, 100)
+    ax[1].hist(res["imp"], bins=bins, alpha=0.6, label="stranger best-sim", density=True)
+    ax[1].hist(res["gtrue"], bins=bins, alpha=0.6, label="genuine true-match-sim", density=True)
+    if res["strict"]:
+        ax[1].axvline(res["strict"]["strict_similarity"], color="red", ls="--", label="STRICT")
+    if res["borderline"]:
+        ax[1].axvline(res["borderline"]["strict_similarity"], color="orange", ls="--", label="BORDERLINE")
+    ax[1].set_xlabel("cosine similarity")
+    ax[1].set_title("Genuine vs stranger similarity")
+    ax[1].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="DC-2 face-match threshold spike")
-    parser.add_argument(
-        "--images-dir",
-        default=None,
-        help="Directory of event photos (custom sample). If omitted, uses LFW.",
-    )
-    parser.add_argument(
-        "--labels",
-        default=None,
-        help="CSV of (image_a,image_b,same_person) pairs for custom sample.",
-    )
-    parser.add_argument(
-        "--model",
-        default="buffalo_l",
-        help="InsightFace model pack (default: buffalo_l = SCRFD + ArcFace R50).",
-    )
-    args = parser.parse_args()
+def main():
+    ap = argparse.ArgumentParser(description="DC-2 face-match threshold calibration")
+    ap.add_argument("--images-dir", help="custom image dir (with --labels)")
+    ap.add_argument("--labels", help="custom labels CSV: identity,image")
+    ap.add_argument("--include-multiface", action="store_true",
+                    help="keep images with >1 detected face (default: single-face only)")
+    ap.add_argument("--det-size", type=int, default=640)
+    ap.add_argument("--cache-dir", default=os.path.join("results", "cache"))
+    ap.add_argument("--results-dir", default="results")
+    ap.add_argument("--max-images", type=int, default=0, help="cap images (smoke test)")
+    args = ap.parse_args()
 
-    try:
-        import insightface
-        from insightface.app import FaceAnalysis
-    except ImportError:
-        sys.exit("insightface not installed: pip install -r requirements.txt")
+    os.makedirs(args.results_dir, exist_ok=True)
+    os.makedirs(args.cache_dir, exist_ok=True)
 
-    print(f"Loading InsightFace model: {args.model}")
-    app = FaceAnalysis(name=args.model, providers=["CPUExecutionProvider"])
-    # det_size controls SCRFD input resolution; 640x640 covers event-photo faces
-    app.prepare(ctx_id=0, det_size=(640, 640))
-
-    if args.images_dir and args.labels:
-        imgs_a, imgs_b, same = load_custom_pairs(args.images_dir, args.labels)
+    if args.labels:
+        recs, dataset = load_custom(args.images_dir or ".", args.labels)
     else:
-        if args.images_dir or args.labels:
-            print("WARN: --images-dir and --labels must both be set; falling back to LFW")
-        imgs_a, imgs_b, same = load_lfw_pairs()
+        if args.images_dir:
+            ap.error("--images-dir requires --labels")
+        recs, dataset = load_lfw(args.cache_dir)
 
-    print("\nEmbedding pairs...")
-    t0 = time.time()
-    scores, labels = embed_all(app, imgs_a, imgs_b, same)
-    elapsed = time.time() - t0
-    print(f"Embedded {len(scores)} pairs in {elapsed:.1f}s ({len(scores)/elapsed:.0f} pairs/s)")
+    if args.max_images:
+        recs = recs[: args.max_images]
+    print(f"dataset: {dataset}  ({len(recs)} images)", flush=True)
 
-    thresholds = [round(t, 2) for t in np.arange(0.30, 0.90, 0.01)]
-    rows = precision_recall_at_thresholds(scores, labels, thresholds)
-    thresholds_out = choose_thresholds(rows)
+    cache_path = os.path.join(args.cache_dir, "embeddings.npz")
+    cache = embed_all(recs, load_cache(cache_path), cache_path, args.det_size)
 
-    print("\nChosen thresholds (conservative: miss > false positive):")
-    print(f"  STRICT_THRESHOLD = {thresholds_out['STRICT_THRESHOLD']}")
-    print(f"  BORDERLINE       = {thresholds_out['BORDERLINE']}")
-    print(f"  (pgvector maxCosineDist: strict={thresholds_out['strict_max_cosine_dist']},"
-          f" borderline={thresholds_out['borderline_max_cosine_dist']})")
-    print(f"  VECTOR_SEARCH_K  = {thresholds_out['VECTOR_SEARCH_K']}")
+    res = calibrate(recs, cache, args.include_multiface)
+    report = build_report(dataset, res["counts"], res)
 
-    save_results(rows, scores, labels, thresholds_out)
-    print("\nDone.")
+    with open(os.path.join(args.results_dir, "report.json"), "w") as f:
+        json.dump(report, f, indent=2)
+    with open(os.path.join(args.results_dir, "curve.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["similarity", "max_cosine_dist", "recall", "fpir", "precision", "tp", "fp"])
+        for s, recall, fpir, prec, tp, fp in res["rows"]:
+            w.writerow([s, round(1 - s, 3), round(recall, 4), round(fpir, 6), round(prec, 4), tp, fp])
+    write_plot(res, os.path.join(args.results_dir, "roc.png"))
+
+    print("\n" + json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

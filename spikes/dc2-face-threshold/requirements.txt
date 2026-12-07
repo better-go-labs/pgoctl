@@ -1,9 +1,9 @@
 # DC-2 spike: face-match threshold calibration
-# Pinned to versions tested on CPU (no GPU required for spike)
+# Tested on CPU (Apple M3, Python 3.11); no GPU required for the spike.
 
 insightface==0.7.3
-onnxruntime==1.17.3
-numpy>=1.24,<2.0
-scikit-learn>=1.4,<2.0   # for fetch_lfw_pairs
-opencv-python>=4.9,<5.0  # for custom image loading
-matplotlib>=3.8,<4.0     # for plot output (optional)
+onnxruntime>=1.17
+numpy>=1.24
+pyarrow>=14          # read the LFW parquet
+pillow>=10           # image decode
+matplotlib>=3.8      # roc.png

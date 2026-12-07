@@ -1,0 +1,76 @@
+{
+  "dataset": "LFW (bitmind/lfw, HF parquet, 13233 imgs)",
+  "model": "InsightFace buffalo_l = SCRFD-10GF det + ArcFace R50@WebFace600K, 512-d, normed cosine",
+  "provenance": "Research-only, web-scraped. Internal R&D only; do not ship or train product model on it.",
+  "counts": {
+    "images_used": 10624,
+    "mode": "single-face images only (clean)",
+    "identities": 4941,
+    "multi_image_identities": 1330,
+    "single_image_identities": 3611,
+    "gallery_faces": 5683,
+    "genuine_probes": 1330,
+    "impostor_probes": 3611
+  },
+  "top1_accuracy": 0.9962,
+  "genuine_true_match_similarity": {
+    "p05": 0.535,
+    "p25": 0.654,
+    "median": 0.725,
+    "p75": 0.785,
+    "p95": 0.851
+  },
+  "impostor_best_similarity": {
+    "median": 0.235,
+    "p99": 0.338,
+    "p999": 0.761,
+    "max": 0.96
+  },
+  "fpir_resolution_limit": 0.000277,
+  "operating_points": {
+    "1e-2": {
+      "target_fpir": 0.01,
+      "strict_similarity": 0.338,
+      "max_cosine_dist": 0.662,
+      "recall": 0.9947,
+      "fpir": 0.00997,
+      "precision": 0.9735,
+      "tp": 1323,
+      "fp": 36
+    },
+    "5e-3": {
+      "target_fpir": 0.005,
+      "strict_similarity": 0.37,
+      "max_cosine_dist": 0.63,
+      "recall": 0.994,
+      "fpir": 0.004985,
+      "precision": 0.9866,
+      "tp": 1322,
+      "fp": 18
+    },
+    "1e-3": {
+      "target_fpir": 0.001,
+      "strict_similarity": 0.772,
+      "max_cosine_dist": 0.228,
+      "recall": 0.3113,
+      "fpir": 0.000831,
+      "precision": 0.9928,
+      "tp": 414,
+      "fp": 3
+    },
+    "1e-4": null
+  },
+  "recommended": {
+    "STRICT_THRESHOLD_similarity": 0.772,
+    "BORDERLINE_similarity": 0.338,
+    "STRICT_maxCosineDist": 0.228,
+    "BORDERLINE_maxCosineDist": 0.662,
+    "k": 500
+  },
+  "notes": [
+    "STRICT = auto-reveal (score >= STRICT). BORDERLINE = pending one-tap (BORDERLINE <= score < STRICT).",
+    "Thresholds are cosine SIMILARITY (1.0 = identical). pgvector uses maxCosineDist = 1 - similarity.",
+    "LFW is easier than candid South Asian wedding photos (celebrities, often same-session pairs).",
+    "This calibrates the matcher; real numbers still require the ~500-1000 consented event sample."
+  ]
+}

@@ -7,10 +7,10 @@ import (
 )
 
 // Config holds all runtime configuration for the face-gallery service.
-// Loaded once at startup; the process exits on any missing required value.
+// Loaded once at startup; the process exits on any missing or malformed value.
 type Config struct {
 	// --- face engine ---
-	FaceEngineAddr string  // FACEENGINE_ADDR (default "127.0.0.1:9000")
+	FaceEngineAddr  string  // FACEENGINE_ADDR (default "127.0.0.1:9000")
 	StrictThreshold float64 // STRICT_THRESHOLD: cosine similarity for auto-match
 	Borderline      float64 // BORDERLINE: lower bound of the one-tap confirm zone
 	VectorSearchK   int     // VECTOR_SEARCH_K: pgvector candidate limit per query
@@ -28,18 +28,39 @@ type Config struct {
 	JWTSecret string
 }
 
+// Default thresholds come from the measured DC-2 spike (LFW, 1:N retrieval).
+// They are a conservative starting point, NOT final; re-validate on the real,
+// consented event sample before locking. See spikes/dc2-face-threshold/SPIKE.md.
+const (
+	defaultStrictThreshold = 0.82
+	defaultBorderline      = 0.37
+	defaultVectorSearchK   = 500
+)
+
 // Load reads configuration from environment variables and fails closed:
-// any missing required value causes an immediate non-zero exit.
+// any missing required value or malformed tunable causes a non-zero return.
 func Load() (*Config, error) {
 	c := &Config{
-		// defaults for non-secret tunables (from P0 spike)
-		FaceEngineAddr:  envOr("FACEENGINE_ADDR", "127.0.0.1:9000"),
-		StrictThreshold: envFloat("STRICT_THRESHOLD", 0.68),
-		Borderline:      envFloat("BORDERLINE", 0.52),
-		VectorSearchK:   envInt("VECTOR_SEARCH_K", 500),
+		FaceEngineAddr: envOr("FACEENGINE_ADDR", "127.0.0.1:9000"),
 	}
 
-	// required secrets
+	var err error
+	if c.StrictThreshold, err = envFloat("STRICT_THRESHOLD", defaultStrictThreshold); err != nil {
+		return nil, err
+	}
+	if c.Borderline, err = envFloat("BORDERLINE", defaultBorderline); err != nil {
+		return nil, err
+	}
+	if c.VectorSearchK, err = envInt("VECTOR_SEARCH_K", defaultVectorSearchK); err != nil {
+		return nil, err
+	}
+
+	// Fail closed before parsing further: a bad threshold must never silently
+	// fall back to a default, because the defaults govern a privacy decision.
+	if err := validateThresholds(c); err != nil {
+		return nil, err
+	}
+
 	var missing []string
 	for _, kv := range []struct {
 		key string
@@ -59,26 +80,37 @@ func Load() (*Config, error) {
 		}
 		*kv.dst = v
 	}
-
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("config: missing required env vars: %v", missing)
-	}
-
-	if c.StrictThreshold <= c.Borderline {
-		return nil, fmt.Errorf("config: STRICT_THRESHOLD (%.4f) must be > BORDERLINE (%.4f)",
-			c.StrictThreshold, c.Borderline)
 	}
 
 	return c, nil
 }
 
-// MaxCosineDist converts a cosine-similarity threshold to the cosine distance
-// value used by pgvector's <=> operator: dist = 1 - similarity.
+func validateThresholds(c *Config) error {
+	if c.Borderline <= 0 || c.Borderline >= 1 {
+		return fmt.Errorf("config: BORDERLINE (%.4f) must be in (0,1)", c.Borderline)
+	}
+	if c.StrictThreshold <= 0 || c.StrictThreshold >= 1 {
+		return fmt.Errorf("config: STRICT_THRESHOLD (%.4f) must be in (0,1)", c.StrictThreshold)
+	}
+	if c.StrictThreshold <= c.Borderline {
+		return fmt.Errorf("config: STRICT_THRESHOLD (%.4f) must be > BORDERLINE (%.4f)",
+			c.StrictThreshold, c.Borderline)
+	}
+	if c.VectorSearchK < 1 {
+		return fmt.Errorf("config: VECTOR_SEARCH_K (%d) must be >= 1", c.VectorSearchK)
+	}
+	return nil
+}
+
+// MaxCosineDist is the loosest distance still queried from pgvector, derived
+// from BORDERLINE: dist = 1 - similarity. Rows beyond this are never surfaced.
 func (c *Config) MaxCosineDist() float64 {
 	return 1.0 - c.Borderline
 }
 
-// StrictCosineDist is the distance boundary for the auto-match zone.
+// StrictCosineDist is the distance boundary for the auto-match (no-confirm) zone.
 func (c *Config) StrictCosineDist() float64 {
 	return 1.0 - c.StrictThreshold
 }
@@ -90,26 +122,26 @@ func envOr(key, def string) string {
 	return def
 }
 
-func envFloat(key string, def float64) float64 {
+func envFloat(key string, def float64) (float64, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return def
+		return def, nil
 	}
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil {
-		return def
+		return 0, fmt.Errorf("config: %s=%q is not a number", key, v)
 	}
-	return f
+	return f, nil
 }
 
-func envInt(key string, def int) int {
+func envInt(key string, def int) (int, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return def
+		return def, nil
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil {
-		return def
+		return 0, fmt.Errorf("config: %s=%q is not an integer", key, v)
 	}
-	return n
+	return n, nil
 }
