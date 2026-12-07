@@ -1,0 +1,46 @@
+version: 1
+
+packages:
+  # Domain layer: imports nothing from internal
+  - name: github.com/gyanesh-m/declick/internal/domain
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal
+
+  # Face-recognition cluster: matching, vector, faceengine
+  # Can only import domain and each other, not uploads/gallery
+  - name: github.com/gyanesh-m/declick/internal/matching
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal/uploads
+      - github.com/gyanesh-m/declick/internal/gallery
+      - github.com/gyanesh-m/declick/internal/httpapi
+      - github.com/gyanesh-m/declick/internal/auth
+      - github.com/gyanesh-m/declick/internal/collections
+
+  - name: github.com/gyanesh-m/declick/internal/vector
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal/uploads
+      - github.com/gyanesh-m/declick/internal/gallery
+      - github.com/gyanesh-m/declick/internal/httpapi
+      - github.com/gyanesh-m/declick/internal/auth
+      - github.com/gyanesh-m/declick/internal/collections
+
+  - name: github.com/gyanesh-m/declick/internal/faceengine
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal/uploads
+      - github.com/gyanesh-m/declick/internal/gallery
+      - github.com/gyanesh-m/declick/internal/httpapi
+      - github.com/gyanesh-m/declick/internal/auth
+      - github.com/gyanesh-m/declick/internal/collections
+
+  # Uploads/gallery should not import face-recognition cluster
+  - name: github.com/gyanesh-m/declick/internal/uploads
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal/matching
+      - github.com/gyanesh-m/declick/internal/vector
+      - github.com/gyanesh-m/declick/internal/faceengine
+
+  - name: github.com/gyanesh-m/declick/internal/gallery
+    should-not-import:
+      - github.com/gyanesh-m/declick/internal/matching
+      - github.com/gyanesh-m/declick/internal/vector
+      - github.com/gyanesh-m/declick/internal/faceengine
