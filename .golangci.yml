@@ -1,17 +1,21 @@
+version: "2"
+
 run:
   timeout: 5m
-  issues-exit-code: 1
 
 linters:
+  default: none
   enable:
     - govet
     - staticcheck
     - errcheck
     - ineffassign
+    - revive
+
+formatters:
+  enable:
     - gofmt
     - goimports
-    - revive
-  disable-all: false
 
 linters-settings:
   goimports:
