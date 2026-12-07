@@ -1,0 +1,163 @@
+version: 3
+
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  ignoreNotFoundComponents: true
+
+exclude:
+  - cmd
+  - db
+  - web
+
+excludeFiles:
+  - "^.*_test\\.go$"
+
+components:
+  domain:
+    in: internal/domain
+  matching:
+    in: internal/matching
+  vector:
+    in: internal/vector
+  faceengine:
+    in: internal/faceengine
+  uploads:
+    in: internal/uploads
+  gallery:
+    in: internal/gallery
+  httpapi:
+    in: internal/httpapi
+  auth:
+    in: internal/auth
+  collections:
+    in: internal/collections
+  billing:
+    in: internal/billing
+  config:
+    in: internal/config
+  ingest:
+    in: internal/ingest
+  queue:
+    in: internal/queue
+  quota:
+    in: internal/quota
+  ratelimit:
+    in: internal/ratelimit
+  storage:
+    in: internal/storage
+  store:
+    in: internal/store
+  thumbs:
+    in: internal/thumbs
+
+deps:
+  # Domain layer: no imports from internal project packages (omit from deps = no component deps allowed)
+
+  # Face-recognition cluster: can import domain and each other, not uploads/gallery/httpapi/auth/collections
+  matching:
+    mayDependOn:
+      - domain
+      - faceengine
+      - vector
+      - billing
+      - config
+      - ingest
+      - queue
+      - quota
+      - ratelimit
+      - storage
+      - store
+      - thumbs
+
+  vector:
+    mayDependOn:
+      - domain
+      - faceengine
+      - matching
+      - billing
+      - config
+      - ingest
+      - queue
+      - quota
+      - ratelimit
+      - storage
+      - store
+      - thumbs
+
+  faceengine:
+    mayDependOn:
+      - domain
+      - matching
+      - vector
+      - billing
+      - config
+      - ingest
+      - queue
+      - quota
+      - ratelimit
+      - storage
+      - store
+      - thumbs
+
+  # Uploads/gallery: can import auth/collections/httpapi, not face-recognition cluster
+  uploads:
+    mayDependOn:
+      - domain
+      - auth
+      - billing
+      - collections
+      - config
+      - gallery
+      - httpapi
+      - ingest
+      - queue
+      - quota
+      - ratelimit
+      - storage
+      - store
+      - thumbs
+
+  gallery:
+    mayDependOn:
+      - domain
+      - auth
+      - billing
+      - collections
+      - config
+      - httpapi
+      - ingest
+      - queue
+      - quota
+      - ratelimit
+      - storage
+      - store
+      - thumbs
+      - uploads
+
+  # Unconstrained packages
+  httpapi:
+    anyProjectDeps: true
+  auth:
+    anyProjectDeps: true
+  collections:
+    anyProjectDeps: true
+  billing:
+    anyProjectDeps: true
+  config:
+    anyProjectDeps: true
+  ingest:
+    anyProjectDeps: true
+  queue:
+    anyProjectDeps: true
+  quota:
+    anyProjectDeps: true
+  ratelimit:
+    anyProjectDeps: true
+  storage:
+    anyProjectDeps: true
+  store:
+    anyProjectDeps: true
+  thumbs:
+    anyProjectDeps: true
