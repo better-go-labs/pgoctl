@@ -186,8 +186,8 @@ Generated at ingest, not on the fly. Roughly 320 px longest-edge WebP, stored un
 - **P0, Spike (validate before building anything).** Run InsightFace on a representative sample you provide (ideally ~500-1000 of the real photos plus a few known faces with their selfies). Measure match accuracy, pick the threshold, confirm the false-positive rate is acceptable. Decide self-host vs Rekognition. Decide where batch processing runs (see risks). This de-risks the whole project cheaply.
 - **P1, Storage + ingest + thumbnails.** R2 buckets, presigned upload / bulk import path, thumbnail worker. Deliverable: images land in R2 and get thumbnails.
 - **P2, Face pipeline.** Detection + embedding workers, pgvector persistence, queue + resume. Deliverable: the whole library is embedded and searchable.
-- **P3, Auth + selfie match + gallery.** Login, selfie enrol, nearest-neighbour match, association table, thumbnail-first gallery with lazy full-res load and byte-level ACL. Deliverable: a user logs in, enrols a face, sees their photos.
-- **P4, Incremental + scale.** New uploads auto-matched against enrolled users' reference embeddings, performance tuning, re-match jobs when a user re-enrols.
+- **P3, Auth + selfie match + gallery + party basics + billing.** Login, selfie enrol, nearest-neighbour match, association table, thumbnail-first gallery with lazy full-res load and byte-level ACL. Party/event basics: event creation with join code + QR, anonymous join flow, crowd-upload permission, two-layer quota (per-participant velocity + host event budget), host moderation (remove-photo, remove-participant, approve_first mode). Billing: Dodo Payments integration for Free/Starter/Pro plans, plan limit enforcement. Deliverable: a user logs in, enrols a face, sees their photos; a host creates an event, guests join and find themselves; Starter and Pro plans transact.
+- **P4, Incremental + scale.** New uploads auto-matched against enrolled users' reference embeddings via background re-match job. Performance tuning; re-enrol uses `POST /collections/:id/selfie` (synchronous, F4) and P4 adds the queued background sweep for large collections with new images added after enrol. Advanced tiers only: white-label, team seats, API (Studio plan), storage topup plans beyond included retention.
 
 ## 8. Risks and decisions I need from you
 
@@ -684,7 +684,7 @@ The call order is the heart of the LLD. Each is traceable top to bottom without 
 **F4. EnrolSelfieAndMatch** (`matching`): `POST /collections/:id/selfie`.
 1. `authz`: valid anon viewer or user bound to this collection.
 2. require `viewer.ConsentAt != nil`; else `ErrConsentMissing` (consent recorded at F0 join, section 3b step 2).
-3. `ratelimit.Allow("selfie:"+viewerID, 3, 24*time.Hour)`; else `ErrRateLimited`.
+3. `ratelimit.Allow("selfie:"+collectionID.String()+":"+clientIP, 3, 24*time.Hour)`; else `ErrRateLimited`. Key is per-collection+IP (not per-viewer): a per-viewer key would not block an attacker creating throwaway anonymous viewers to probe the same collection. Aligns with section 3b and resolved #14.
 4. `embed.DetectAndEmbed(selfieBytes)`; take the highest-quality single face; discard the selfie bytes immediately (section 11 retention).
 5. `store.SetViewerReference(viewerID, emb)` (keep vector, not photo).
 6. `vector.Search(ctx, collectionID, emb, k=500, maxCosineDist=tuned)` **scoped to collection_id** (section 4).
@@ -692,6 +692,8 @@ The call order is the heart of the LLD. Each is traceable top to bottom without 
 8. dedupe candidates to distinct `image_id` (one image with two matching faces collapses to one).
 9. `store.InsertMatches(viewer_matches rows)`.
 10. return `{matched: count, needs_confirm: [...]}` (no URLs yet; gallery call mints them).
+
+*Re-enrol:* a viewer calling `POST /collections/:id/selfie` again (up to the per-collection+IP rate limit at step 3) overwrites `reference_embedding` (step 5) and re-runs the synchronous match (steps 6-9) against the current collection. This covers re-enrol. The separate background re-match job (§7 P4) handles the other direction: new images added after the viewer already enrolled. That job is queue-triggered by F3 step 8 (`BumpIngestCounters`) when enrolled viewers exist, not by a user-facing route.
 
 **F5. ListMyPhotos** (`gallery`): `GET /collections/:id/my-photos?cursor=`.
 1. `authz` viewer/user on this collection.
@@ -782,7 +784,7 @@ chi router. Middleware order: `Recover` -> `RequestID` -> `RateLimit(global)` ->
 | `ErrDuplicate` | 409 |
 | default | 500, logged with request id |
 
-Routes: `POST /auth/login`, `POST /collections`, `POST /collections/:id/join`, `POST /collections/:id/claim`, `POST /uploads/intent`, `POST /uploads/:id/done`, `POST /collections/:id/selfie`, `GET /collections/:id/my-photos`, `GET /images/:id/original`, `GET /collections/:id/progress`.
+Routes: `POST /auth/login`, `POST /collections`, `GET /c/:share_token` (anon session + consent entry; no auth required), `POST /collections/:id/join`, `POST /collections/:id/claim`, `POST /uploads/intent`, `POST /uploads/:id/done`, `POST /collections/:id/selfie`, `GET /collections/:id/my-photos`, `GET /images/:id/original`, `GET /collections/:id/progress`, `DELETE /collections/:id/images/:image_id` (host only; moderation remove-photo), `DELETE /collections/:id/participants/:viewer_id` (host only; moderation remove-participant), `POST /collections/:id/images/:image_id/approve` (host only; approve_first mode; no-op in open mode).
 
 ### 19.9 Test list, per package
 
