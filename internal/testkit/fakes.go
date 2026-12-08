@@ -77,6 +77,14 @@ func (b *InMemBlobStore) Put(key string, data []byte) {
 	b.mu.Unlock()
 }
 
+// PutObject stores data under key for internal worker use (domain.BlobStore).
+func (b *InMemBlobStore) PutObject(_ context.Context, key, _ string, data []byte) error {
+	b.mu.Lock()
+	b.objects[key] = data
+	b.mu.Unlock()
+	return nil
+}
+
 // Records returns a snapshot of all recorded presign calls.
 func (b *InMemBlobStore) Records() []PresignRecord {
 	b.mu.Lock()
@@ -344,4 +352,279 @@ func (l *InMemQuotaLedger) TotalUsed(subject domain.UUID) int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.reserved[subject] + l.settled[subject]
+}
+
+// InMemStore is a thread-safe in-memory implementation of domain.Store.
+// It is intended for unit tests only; it has no persistence across restarts.
+type InMemStore struct {
+	mu       sync.Mutex
+	images   map[domain.UUID]domain.Image
+	faces    map[domain.UUID]domain.Face
+	progress map[domain.UUID]*inMemProgress
+}
+
+type inMemProgress struct {
+	total     int
+	processed int
+}
+
+// NewInMemStore returns a ready InMemStore.
+func NewInMemStore() *InMemStore {
+	return &InMemStore{
+		images:   make(map[domain.UUID]domain.Image),
+		faces:    make(map[domain.UUID]domain.Face),
+		progress: make(map[domain.UUID]*inMemProgress),
+	}
+}
+
+// InsertImage inserts a new image row; returns ErrDuplicate on conflict.
+func (s *InMemStore) InsertImage(_ context.Context, img domain.Image) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.images[img.ID]; ok {
+		return domain.ErrDuplicate
+	}
+	s.images[img.ID] = img
+	p := s.getOrCreateProgress(img.CollectionID)
+	p.total++
+	return nil
+}
+
+// MarkUploaded transitions an image from pending to uploaded.
+func (s *InMemStore) MarkUploaded(_ context.Context, imageID domain.UUID, realSize int64, etag string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.images[imageID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	img.RealSize = realSize
+	img.ContentHash = etag
+	img.Status = domain.ImageStatusUploaded
+	s.images[imageID] = img
+	return nil
+}
+
+// GetImage returns the image row for the given ID.
+func (s *InMemStore) GetImage(_ context.Context, imageID domain.UUID) (domain.Image, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.images[imageID]
+	if !ok {
+		return domain.Image{}, domain.ErrNotFound
+	}
+	return img, nil
+}
+
+// GetImageByKey returns the image row with the given R2 key.
+func (s *InMemStore) GetImageByKey(_ context.Context, r2Key string) (domain.Image, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, img := range s.images {
+		if img.R2KeyOriginal == r2Key {
+			return img, nil
+		}
+	}
+	return domain.Image{}, domain.ErrNotFound
+}
+
+// GetImageByContentHash returns a visible image in the collection with the given hash.
+func (s *InMemStore) GetImageByContentHash(_ context.Context, collectionID domain.UUID, hash string) (domain.Image, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, img := range s.images {
+		if img.CollectionID == collectionID && img.ContentHash == hash && img.Status == domain.ImageStatusVisible {
+			return img, nil
+		}
+	}
+	return domain.Image{}, domain.ErrNotFound
+}
+
+// SetStatus updates the status of an image.
+func (s *InMemStore) SetStatus(_ context.Context, imageID domain.UUID, status domain.ImageStatus) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.images[imageID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	img.Status = status
+	s.images[imageID] = img
+	return nil
+}
+
+// MarkVisible sets status to visible and records the content-hash.
+func (s *InMemStore) MarkVisible(_ context.Context, imageID domain.UUID, contentHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.images[imageID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	img.Status = domain.ImageStatusVisible
+	img.ContentHash = contentHash
+	s.images[imageID] = img
+	return nil
+}
+
+// SetThumbKey stores the thumbnail R2 key and pixel dimensions.
+func (s *InMemStore) SetThumbKey(_ context.Context, imageID domain.UUID, thumbKey string, width, height int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	img, ok := s.images[imageID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	img.R2KeyThumb = thumbKey
+	img.Width = width
+	img.Height = height
+	s.images[imageID] = img
+	return nil
+}
+
+// InsertFaces writes face rows; upserts on Face.ID for idempotency.
+func (s *InMemStore) InsertFaces(_ context.Context, faces []domain.Face) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, f := range faces {
+		s.faces[f.ID] = f
+	}
+	return nil
+}
+
+// SetViewerReference is a no-op stub; not needed for ingest tests.
+func (*InMemStore) SetViewerReference(_ context.Context, _ domain.UUID, _ domain.Embedding) error {
+	return nil
+}
+
+// InsertMatches is a no-op stub; not needed for ingest tests.
+func (*InMemStore) InsertMatches(_ context.Context, _ []domain.ViewerMatch) error {
+	return nil
+}
+
+// ListMatchedImages returns no rows; stub for ingest tests.
+func (*InMemStore) ListMatchedImages(_ context.Context, _, _ domain.UUID, _ string, _ int) ([]domain.Image, string, error) {
+	return nil, "", nil
+}
+
+// MigrateViewerToUser is a no-op stub; not needed for ingest tests.
+func (*InMemStore) MigrateViewerToUser(_ context.Context, _, _ domain.UUID) error {
+	return nil
+}
+
+// BumpIngestCounters increments images_processed for the collection.
+func (s *InMemStore) BumpIngestCounters(_ context.Context, collectionID domain.UUID, delta int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.getOrCreateProgress(collectionID)
+	p.processed += delta
+	return nil
+}
+
+// GetProgress returns the ingest completion state for a collection.
+func (s *InMemStore) GetProgress(_ context.Context, collectionID domain.UUID) (domain.Progress, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.getOrCreateProgress(collectionID)
+	remaining := p.total - p.processed
+	if remaining < 0 {
+		remaining = 0
+	}
+	var percent float64
+	if p.total > 0 {
+		percent = float64(p.processed) / float64(p.total) * 100
+	}
+	return domain.Progress{
+		Total:     p.total,
+		Processed: p.processed,
+		Remaining: remaining,
+		Percent:   percent,
+	}, nil
+}
+
+// FacesFor returns all stored faces for an image (test helper).
+func (s *InMemStore) FacesFor(imageID domain.UUID) []domain.Face {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Face
+	for _, f := range s.faces {
+		if f.ImageID == imageID {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// getOrCreateProgress returns the progress record for collectionID, creating it if absent.
+// Caller must hold s.mu.
+func (s *InMemStore) getOrCreateProgress(collectionID domain.UUID) *inMemProgress {
+	if p, ok := s.progress[collectionID]; ok {
+		return p
+	}
+	p := &inMemProgress{}
+	s.progress[collectionID] = p
+	return p
+}
+
+// InMemQueue is an in-memory Queue that records all enqueued IngestJobs.
+type InMemQueue struct {
+	mu   sync.Mutex
+	jobs []domain.IngestJob
+}
+
+// NewInMemQueue returns a ready InMemQueue.
+func NewInMemQueue() *InMemQueue {
+	return &InMemQueue{}
+}
+
+// Enqueue appends the job to the in-memory queue.
+func (q *InMemQueue) Enqueue(_ context.Context, job domain.IngestJob) error {
+	q.mu.Lock()
+	q.jobs = append(q.jobs, job)
+	q.mu.Unlock()
+	return nil
+}
+
+// Jobs returns a snapshot of all enqueued jobs (test helper).
+func (q *InMemQueue) Jobs() []domain.IngestJob {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]domain.IngestJob, len(q.jobs))
+	copy(out, q.jobs)
+	return out
+}
+
+// InMemThumbnailer is a deterministic Thumbnailer fake for tests.
+// It returns a fixed WebP stub for every input.
+type InMemThumbnailer struct {
+	mu       sync.Mutex
+	fixtures map[string]thumbResult
+}
+
+type thumbResult struct {
+	webp          []byte
+	width, height int
+	err           error
+}
+
+// NewInMemThumbnailer returns a Thumbnailer that returns a 1x1 stub by default.
+func NewInMemThumbnailer() *InMemThumbnailer {
+	return &InMemThumbnailer{fixtures: make(map[string]thumbResult)}
+}
+
+// Register maps img bytes to a fixed webp result.
+func (t *InMemThumbnailer) Register(img []byte, webp []byte, w, h int, err error) {
+	t.mu.Lock()
+	t.fixtures[string(img)] = thumbResult{webp: webp, width: w, height: h, err: err}
+	t.mu.Unlock()
+}
+
+// Make returns the registered result for img; a 1x1 stub for unregistered images.
+func (t *InMemThumbnailer) Make(img []byte) ([]byte, int, int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r, ok := t.fixtures[string(img)]; ok {
+		return r.webp, r.width, r.height, r.err
+	}
+	return []byte("fake-webp"), 1, 1, nil
 }

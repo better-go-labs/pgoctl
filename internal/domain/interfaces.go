@@ -38,7 +38,7 @@ type Principal struct {
 // BlobStore handles object store operations against R2 (or MinIO in tests).
 // All presigned URLs are scoped to a single key + method and carry a baked-in TTL.
 // The server never proxies raw image bytes: clients upload directly to R2 via
-// presigned PUT; workers pull via Get for internal processing only.
+// presigned PUT; workers pull via Get and push via Put for internal processing only.
 type BlobStore interface {
 	// PresignPut returns a presigned POST URL and form fields for a size-capped upload.
 	PresignPut(ctx context.Context, key, contentType string, maxBytes int64, ttl time.Duration) (url string, fields map[string]string, err error)
@@ -48,6 +48,8 @@ type BlobStore interface {
 	Head(ctx context.Context, key string) (size int64, etag string, err error)
 	// Get streams the object for internal worker use only; R2 egress is free.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
+	// PutObject stores data under key with the given contentType; for internal worker use only.
+	PutObject(ctx context.Context, key, contentType string, data []byte) error
 }
 
 // FaceEngine detects faces and returns 512-d L2-normalised embedding vectors.
@@ -126,8 +128,19 @@ type Store interface {
 	InsertImage(ctx context.Context, img Image) error
 	// MarkUploaded transitions an image from pending to uploaded with the real size.
 	MarkUploaded(ctx context.Context, imageID UUID, realSize int64, etag string) error
+	// GetImage looks up a single image row by its primary key.
+	GetImage(ctx context.Context, imageID UUID) (Image, error)
 	// GetImageByKey reverse-looks up an image by its R2 object key.
 	GetImageByKey(ctx context.Context, r2Key string) (Image, error)
+	// GetImageByContentHash returns a visible image in the collection with the given SHA-256 hash.
+	// Returns ErrNotFound when no such image exists.
+	GetImageByContentHash(ctx context.Context, collectionID UUID, hash string) (Image, error)
+	// SetStatus transitions image status; use MarkVisible for the visible terminal state.
+	SetStatus(ctx context.Context, imageID UUID, status ImageStatus) error
+	// MarkVisible sets status to visible and records the content-hash atomically.
+	MarkVisible(ctx context.Context, imageID UUID, contentHash string) error
+	// SetThumbKey stores the thumbnail R2 key and the pixel dimensions after thumb creation.
+	SetThumbKey(ctx context.Context, imageID UUID, thumbKey string, width, height int) error
 	// InsertFaces writes the face rows produced by the ingest worker.
 	InsertFaces(ctx context.Context, faces []Face) error
 	// SetViewerReference stores the viewer's reference embedding after selfie enrol.

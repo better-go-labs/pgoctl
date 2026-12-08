@@ -17,6 +17,9 @@ var (
 	_ domain.QuotaLedger = (*InMemQuotaLedger)(nil)
 	_ domain.Clock       = (*FakeClock)(nil)
 	_ domain.IDGen       = (*SeededIDGen)(nil)
+	_ domain.Store       = (*InMemStore)(nil)
+	_ domain.Queue       = (*InMemQueue)(nil)
+	_ domain.Thumbnailer = (*InMemThumbnailer)(nil)
 )
 
 // --- helpers shared across invariant tests ---
