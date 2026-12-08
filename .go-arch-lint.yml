@@ -51,6 +51,8 @@ components:
     in: internal/store
   thumbs:
     in: internal/thumbs
+  testkit:
+    in: internal/testkit
 
 deps:
   # Domain layer: no imports from internal project packages (omit from deps = no component deps allowed)
@@ -160,4 +162,6 @@ deps:
   store:
     anyProjectDeps: true
   thumbs:
+    anyProjectDeps: true
+  testkit:
     anyProjectDeps: true
