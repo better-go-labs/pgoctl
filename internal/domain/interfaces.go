@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"io"
+	"net/http"
 	"time"
 )
 
@@ -25,6 +26,13 @@ type IngestJob struct {
 	ImageID      UUID
 	CollectionID UUID
 	R2Key        string
+}
+
+// Principal carries the authenticated identity resolved by SessionStore middleware.
+type Principal struct {
+	UserID       *UUID
+	ViewerID     *UUID
+	CollectionID UUID
 }
 
 // BlobStore handles object store operations against R2 (or MinIO in tests).
@@ -57,6 +65,17 @@ type VectorIndex interface {
 	Upsert(ctx context.Context, faces []Face) error
 	// Search returns at most k candidates within maxCosineDist of q, scoped to collectionID.
 	Search(ctx context.Context, collectionID UUID, q Embedding, k int, maxCosineDist float32) ([]Candidate, error)
+}
+
+// SessionStore resolves and issues sessions; consumed by httpapi middleware (L17).
+// Implementations are Supabase GoTrue or the on-pod argon2id store.
+type SessionStore interface {
+	// FromRequest extracts and validates the session from the request cookie.
+	FromRequest(r *http.Request) (Principal, error)
+	// IssueOwner creates a durable owner session and returns a signed cookie value.
+	IssueOwner(ctx context.Context, userID UUID) (string, error)
+	// IssueAnon creates an anonymous viewer session bound to collectionID.
+	IssueAnon(ctx context.Context, collectionID UUID) (token string, viewerID UUID, err error)
 }
 
 // QuotaLedger enforces the reserve-cap-reconcile quota cycle (invariant G4).
@@ -98,4 +117,29 @@ type IDGen interface {
 type Thumbnailer interface {
 	// Make decodes img, resizes to 320 px longest-edge, and returns WebP bytes.
 	Make(img []byte) (webp []byte, w, h int, err error)
+}
+
+// Store is the domain view of the SQL repository (internal/store).
+// Every method maps to exactly one sqlc-typed query (LLD L13).
+type Store interface {
+	// InsertImage inserts a new pending image row before any bytes exist.
+	InsertImage(ctx context.Context, img Image) error
+	// MarkUploaded transitions an image from pending to uploaded with the real size.
+	MarkUploaded(ctx context.Context, imageID UUID, realSize int64, etag string) error
+	// GetImageByKey reverse-looks up an image by its R2 object key.
+	GetImageByKey(ctx context.Context, r2Key string) (Image, error)
+	// InsertFaces writes the face rows produced by the ingest worker.
+	InsertFaces(ctx context.Context, faces []Face) error
+	// SetViewerReference stores the viewer's reference embedding after selfie enrol.
+	SetViewerReference(ctx context.Context, viewerID UUID, emb Embedding) error
+	// InsertMatches writes viewer_matches rows produced by the NN search.
+	InsertMatches(ctx context.Context, matches []ViewerMatch) error
+	// ListMatchedImages returns confirmed match images for the viewer, paginated by cursor.
+	ListMatchedImages(ctx context.Context, viewerID, collectionID UUID, cursor string, pageSize int) ([]Image, string, error)
+	// MigrateViewerToUser moves the reference embedding and match rows from an anon viewer to a user.
+	MigrateViewerToUser(ctx context.Context, viewerID, userID UUID) error
+	// BumpIngestCounters increments the collection-level ingest progress counters.
+	BumpIngestCounters(ctx context.Context, collectionID UUID, processedDelta int) error
+	// GetProgress returns the current ingest completion state for a collection.
+	GetProgress(ctx context.Context, collectionID UUID) (Progress, error)
 }

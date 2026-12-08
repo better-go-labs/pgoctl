@@ -115,3 +115,41 @@ type Reservation struct {
 	Bytes        int64
 	CreatedAt    time.Time
 }
+
+// User is a registered owner who has claimed their identity via email and password.
+type User struct {
+	ID           UUID
+	Email        string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+// Event holds the event-mode lifecycle fields that overlay a Collection with mode=event.
+type Event struct {
+	CollectionID UUID
+	OpenAt       time.Time
+	CloseAt      *time.Time
+}
+
+// Participant is a viewer who has joined an event-mode collection via the join code.
+type Participant struct {
+	ViewerID     UUID
+	CollectionID UUID
+	JoinedAt     time.Time
+}
+
+// Consent is an audit record capturing when and what version a viewer consented to.
+type Consent struct {
+	ViewerID   UUID
+	Version    string
+	RecordedAt time.Time
+}
+
+// Progress is the ingest completion state of a collection, returned by GetProgress (L23).
+type Progress struct {
+	Total     int
+	Processed int
+	Remaining int
+	Percent   float64
+	ETASecs   int64
+}

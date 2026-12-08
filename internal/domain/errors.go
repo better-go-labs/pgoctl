@@ -35,3 +35,20 @@ var (
 	// ErrConflict means the operation conflicts with current state (HTTP 409).
 	ErrConflict = errors.New("conflict")
 )
+
+// MapR2ErrorCode maps an R2 / S3 error code to the matching domain sentinel.
+// Returns nil for codes that are transient or retryable and have no domain mapping.
+func MapR2ErrorCode(code string) error {
+	switch code {
+	case "NoSuchKey", "NotFound":
+		return ErrNotFound
+	case "EntityTooLarge":
+		return ErrOversize
+	case "SlowDown", "TooManyRequests":
+		return ErrRateLimited
+	case "AccessDenied":
+		return ErrForbidden
+	default:
+		return nil
+	}
+}
